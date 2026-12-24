@@ -37,11 +37,11 @@ namespace Game5D.View
             ["Wall4"] = Toy(0.6f, 0.44f, 0.86f, 0.6f, scale: 1, bump: 0.7f), ["Gold"] = Toy(1, 0.78f, 0.36f, 0.8f, scale: 4, bump: 0.15f, metal: 0.85f), ["Suit4"] = Toy(0.52f, 0.38f, 0.86f, 0.62f, scale: 4), ["Skin4"] = Toy(0.98f, 0.7f, 0.82f, 0.55f, scale: 4) };
         static readonly Dictionary<string, Mat> real = new Dictionary<string, Mat> {
             ["Bark"] = Real("Bark", 0.7f, 2.2f, 2.1f, 2), ["Leaves"] = Leaves("Leaves", 1.25f, 1.25f, 1.1f), ["Fern"] = Leaves("FernLeaves", 1.7f, 1.55f, 1.3f), ["Ivy"] = Leaves("Leaves", 0.85f, 1, 0.9f), ["Needles"] = Leaves("Needles", 2, 2, 1.7f), ["Blossom"] = Leaves("Leaves", 2.7f, 1, 0.9f),
-            ["Rock"] = Real("Rock", 0.45f, 1.9f, 1.85f, 1.75f), ["Paving"] = Real("Paving", 0.6f, 1.5f, 1.45f, 1.35f), ["Plaster"] = Real("Plaster", 0.6f, 2, 1.9f, 1.7f), ["Tiles"] = Real("Tiles", 0.55f, 1.6f, 1.5f, 1.5f), ["Planks"] = Real("Planks", 0.7f, 1.5f, 1.5f, 1.5f), ["Wood"] = Real("Planks", 0.9f, 0.9f, 0.85f, 0.8f), ["Shutter"] = Real("Plaster", 0.9f, 0.35f, 0.75f, 0.7f),
+            ["Rock"] = Real("Rock", 0.45f, 1.9f, 1.85f, 1.75f), ["Paving"] = Real("Paving", 0.42f, 1.5f, 1.45f, 1.35f), ["Plaster"] = Real("Plaster", 0.6f, 2, 1.9f, 1.7f), ["Tiles"] = Real("Tiles", 0.55f, 1.6f, 1.5f, 1.5f), ["Planks"] = Real("Planks", 0.7f, 1.5f, 1.5f, 1.5f), ["Wood"] = Real("Planks", 0.9f, 0.9f, 0.85f, 0.8f), ["Shutter"] = Real("Plaster", 0.9f, 0.35f, 0.75f, 0.7f),
             ["Window"] = Plain(0.05f, 0.07f, 0.09f, 0.95f), ["Metal"] = Plain(0.75f, 0.7f, 0.6f, 0.75f, 1), ["Dark"] = Plain(0.12f, 0.12f, 0.14f, 0.5f, 0.6f), ["Visor"] = Plain(0.03f, 0.035f, 0.05f, 0.95f), ["Skin"] = Plain(0.75f, 0.53f, 0.42f, 0.4f), ["Sole"] = Plain(0.06f, 0.06f, 0.06f, 0.2f),
             ["Jacket"] = Real("Cloth", 4, 1.7f, 0.62f, 0.3f), ["Trousers"] = Real("Cloth", 5, 0.55f, 0.58f, 0.62f), ["Leather"] = Real("Cloth", 7, 0.6f, 0.38f, 0.25f), ["Pack"] = Real("Cloth", 6, 0.6f, 0.8f, 0.55f), ["Roll"] = Real("Cloth", 6, 1.3f, 1.2f, 0.9f), ["Wool"] = Real("Cloth", 9, 0.35f, 0.5f, 0.85f), ["Scarf"] = Real("Cloth", 9, 1.6f, 1.25f, 0.45f),
             ["Stem"] = Plain(0.25f, 0.42f, 0.15f, 0.3f), ["Petal"] = Plain(0.95f, 0.95f, 0.92f, 0.3f), ["Yellow"] = Plain(0.95f, 0.72f, 0.12f, 0.3f), ["Grass"] = Plain(0.3f, 0.42f, 0.15f, 0.2f), ["Dirt"] = Plain(0.35f, 0.25f, 0.17f, 0.1f),
-            ["Base"] = Real("Rock", 0.4f, 1.7f, 1.6f, 1.5f), ["TileA"] = Real("Paving", 0.6f, 1.55f, 1.5f, 1.4f), ["TileB"] = Real("Paving", 0.6f, 1.3f, 1.27f, 1.22f), ["LiftA"] = Real("Planks", 0.7f, 1.7f, 1.6f, 1.5f), ["LiftB"] = Real("Planks", 0.7f, 1.4f, 1.35f, 1.3f),
+            ["Base"] = Real("Rock", 0.4f, 1.7f, 1.6f, 1.5f), ["TileA"] = Real("Paving", 0.42f, 1.55f, 1.5f, 1.4f), ["TileB"] = Real("Paving", 0.42f, 1.3f, 1.27f, 1.22f), ["LiftA"] = Real("Planks", 0.7f, 1.7f, 1.6f, 1.5f), ["LiftB"] = Real("Planks", 0.7f, 1.4f, 1.35f, 1.3f),
             ["Blade"] = Plain(0.46f, 0.56f, 0.2f, 0.25f), ["Wall4"] = Real("Rock", 0.4f, 1.6f, 1.2f, 2.2f), ["Gold"] = Plain(1, 0.76f, 0.34f, 0.85f, 1), ["Suit4"] = Plain(0.42f, 0.3f, 0.72f, 0.7f, 0.3f), ["Skin4"] = Plain(0.86f, 0.62f, 0.7f, 0.7f, 0.2f) };
 
         public static float GrassReach => Realistic ? 34 : 28;
@@ -50,7 +50,7 @@ namespace Game5D.View
             var all = Realistic ? real : toy;
             if (!all.TryGetValue(name, out var d)) { Debug.LogWarning("No look for " + name); d = Plain(0.7f, 0.7f, 0.7f, 0.4f); }
             var m = new Material(Resources.Load<Material>("Materials/World")) { name = name };
-            m.SetColor("_BaseColor", d.C); m.SetFloat("_Smoothness", d.Smooth); m.SetFloat("_Metallic", d.Metal); m.SetFloat("_Rim", d.Rim); m.SetFloat("_Local", 1); m.SetFloat("_Fine", Realistic && (d.Tex != null) ? 1 : 0); m.SetFloat("_Bump", d.Bump);
+            m.SetColor("_BaseColor", d.C); m.SetFloat("_Smoothness", d.Smooth); m.SetFloat("_Metallic", d.Metal); m.SetFloat("_Rim", d.Rim); m.SetFloat("_Local", 1); m.SetFloat("_Fine", !Realistic || d.Tex == null ? 0 : d.Tex == "Paving" || d.Tex == "Planks" ? 0.05f : 1); m.SetFloat("_Bump", d.Bump);
             m.SetVector("_Scale", Vector4.one * d.Scale); if (d.Tex != null) m.SetTexture("_BaseMap", Tex(d.Tex)); if (d.Bump > 0) m.SetTexture("_NormalMap", Tex(d.Tex + "_N"));
             if (d.Leaf) { m.SetFloat("_UseUV", 1); m.SetFloat("_Cutoff", 0.4f); m.SetFloat("_Cull", 0); m.SetFloat("_Trans", 0.7f); m.SetFloat("_Wind", 0.012f); }
             if (d.Thin) { m.SetFloat("_Cull", 0); m.SetFloat("_Trans", 0.4f); m.SetFloat("_Wind", 0.01f); }
@@ -65,7 +65,7 @@ namespace Game5D.View
             if (Realistic)
             {
                 m.SetTexture("_BaseMap", Tex("Meadow")); m.SetTexture("_NormalMap", Tex("Meadow_N")); m.SetTexture("_SandMap", Tex("Sand")); m.SetTexture("_RockMap", Tex("Rock"));
-                m.SetColor("_BaseColor", Rgb(1.3f, 1.6f, 1.25f)); m.SetColor("_SandColor", Rgb(1.1f, 1.02f, 0.94f)); m.SetColor("_RockColor", Rgb(1.9f, 1.85f, 1.75f)); m.SetFloat("_Land", 1); m.SetFloat("_Fine", 1); m.SetFloat("_Bump", 1); m.SetFloat("_Smoothness", 0.8f);
+                m.SetColor("_BaseColor", Rgb(1.15f, 1.75f, 0.8f)); m.SetColor("_SandColor", Rgb(1.1f, 1.02f, 0.94f)); m.SetColor("_RockColor", Rgb(1.9f, 1.85f, 1.75f)); m.SetFloat("_Land", 1); m.SetFloat("_Fine", 1); m.SetFloat("_Bump", 1); m.SetFloat("_Smoothness", 0.8f);
             }
             else
             {

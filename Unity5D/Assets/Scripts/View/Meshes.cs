@@ -87,6 +87,8 @@ namespace Game5D.View
                     RoundBox(c, d, 0.035f, 2, 3);
                 }
             }
+            // The realistic floor is one cobbled surface: its photo has the stones and the joints.
+            if (real && !lift) { Tile(s.x / 2, s.z / 2, s.x, s.z, 1, 0.022f, 1); return; }
             // Stone slabs in rows of different lengths, or the boards of a wooden lift.
             float row = lift ? 0.3f : 0.95f; int rows = Mathf.Max(1, Mathf.RoundToInt(s.z / row)); row = s.z / rows;
             for (int j = 0; j < rows; j++)
