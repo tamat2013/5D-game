@@ -1,0 +1,25 @@
+# Unity: generated folders (Unity rebuilds them by itself)
+/Unity5D/Library/
+/Unity5D/Temp/
+/Unity5D/Logs/
+/Unity5D/obj/
+/Unity5D/UserSettings/
+/Unity5D/MemoryCaptures/
+/Unity5D/.vs/
+/Unity5D/.vscode/
+/Unity5D/.idea/
+*.csproj
+*.sln
+*.slnx
+*.user
+
+# Builds and work files
+/Build/
+/TestResults/
+/Unity5D/TestResults/
+*.log
+*.blend1
+node_modules/
+dist/
+.agent-dashboard/
+/test-results.xml

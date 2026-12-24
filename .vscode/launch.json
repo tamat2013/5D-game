@@ -1,0 +1,12 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Play 5D game (full screen)",
+            "type": "node-terminal",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File play.ps1"
+        }
+    ]
+}

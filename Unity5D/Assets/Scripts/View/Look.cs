@@ -1,0 +1,149 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Game5D.View
+{
+    /// <summary>The two graphics styles: a glossy toy world (default) and a realistic one.</summary>
+    public static class Look
+    {
+        public struct Mat { public Color C; public float Smooth, Metal, Scale, Bump, Rim; public string Tex; public bool Leaf, Thin; }
+
+        static bool? realistic;
+        public static bool Realistic
+        {
+            get => realistic ??= PlayerPrefs.GetInt("realistic", 0) == 1;
+            set { realistic = value; PlayerPrefs.SetInt("realistic", value ? 1 : 0); PlayerPrefs.Save(); }
+        }
+
+        static Color Rgb(float r, float g, float b) => new Color(r, g, b);
+        /// <summary>A soft, finely textured surface of the fun style.</summary>
+        static Mat Toy(float r, float g, float b, float smooth = 0.55f, string tex = "Satin", float scale = 2.5f, float bump = 0.35f, float metal = 0) => new Mat { C = Rgb(r, g, b), Smooth = smooth, Metal = metal, Tex = tex, Scale = scale, Bump = bump, Rim = 0.22f };
+        /// <summary>A leaf or petal made of real geometry: light shines through it.</summary>
+        static Mat Soft(float r, float g, float b, float smooth = 0.42f) => new Mat { C = Rgb(r, g, b), Smooth = smooth, Rim = 0.1f, Thin = true };
+        static Mat Real(string tex, float scale, float r, float g, float b, float smooth = 1, float bump = 1) => new Mat { Tex = tex, Scale = scale, C = Rgb(r, g, b), Smooth = smooth, Bump = bump };
+        static Mat Plain(float r, float g, float b, float smooth, float metal = 0) => new Mat { C = Rgb(r, g, b), Smooth = smooth, Metal = metal };
+        static Mat Leaves(string tex, float r, float g, float b) => new Mat { Tex = tex, C = Rgb(r, g, b), Smooth = 0.25f, Leaf = true };
+
+        /// <summary>Materials by the names used in the Blender models and in WorldView. Textures are dark, so their tints are above 1.</summary>
+        static readonly Dictionary<string, Mat> toy = new Dictionary<string, Mat> {
+            ["White"] = Toy(0.95f, 0.94f, 0.92f, 0.7f), ["Trim"] = Toy(0.93f, 0.42f, 0.14f, 0.62f), ["Dark"] = Toy(0.17f, 0.18f, 0.24f), ["Visor"] = Toy(0.025f, 0.03f, 0.06f, 0.95f, bump: 0), ["Metal"] = Toy(0.95f, 0.74f, 0.4f, 0.74f, scale: 4, bump: 0.2f, metal: 0.9f),
+            ["Leaf"] = Soft(0.3f, 0.58f, 0.2f), ["LeafB"] = Soft(0.5f, 0.71f, 0.25f), ["LeafDark"] = Soft(0.15f, 0.34f, 0.15f), ["Pine"] = Soft(0.16f, 0.46f, 0.33f), ["PineB"] = Soft(0.27f, 0.57f, 0.37f), ["PineDark"] = Soft(0.08f, 0.26f, 0.21f),
+            ["Pink"] = Soft(0.96f, 0.55f, 0.64f), ["PinkB"] = Soft(1, 0.74f, 0.77f), ["PinkDark"] = Soft(0.66f, 0.29f, 0.4f), ["Yellow"] = Soft(1, 0.79f, 0.22f), ["Lilac"] = Soft(0.68f, 0.56f, 0.94f), ["Blade"] = Soft(0.42f, 0.66f, 0.2f, 0.35f),
+            ["Wood"] = Toy(0.7f, 0.47f, 0.31f, 0.5f, "Grain", 1.1f, 0.6f), ["Rock"] = Toy(0.64f, 0.63f, 0.66f, 0.42f, scale: 1.2f, bump: 0.8f), ["Stone"] = Toy(0.74f, 0.71f, 0.69f, 0.42f, scale: 1.6f, bump: 0.7f), ["Cloud"] = Toy(1, 1, 1, 0.2f, null, bump: 0),
+            ["Wall"] = Toy(0.96f, 0.89f, 0.78f, 0.35f, scale: 1.2f, bump: 0.8f), ["Roof"] = Toy(0.8f, 0.35f, 0.25f, 0.5f), ["RoofB"] = Toy(0.88f, 0.45f, 0.32f, 0.5f), ["Frame"] = Toy(0.97f, 0.94f, 0.88f, 0.55f), ["Door"] = Toy(0.16f, 0.49f, 0.55f, 0.55f, "Grain", 1.3f, 0.35f), ["Window"] = Toy(0.4f, 0.62f, 0.74f, 0.95f, bump: 0),
+            ["Skin"] = Toy(0.96f, 0.76f, 0.65f, 0.45f, scale: 5, bump: 0.12f), ["Coat"] = Toy(0.13f, 0.5f, 0.58f, 0.8f, "Cloth", 9, 0.6f), ["Lining"] = Toy(0.98f, 0.62f, 0.3f, 1, "Knit", 9, 0.8f), ["Scarf"] = Toy(1, 0.86f, 0.45f, 1, "Knit", 6, 1), ["Shorts"] = Toy(0.7f, 0.62f, 0.5f, 0.8f, "Cloth", 9, 0.6f), ["Hair"] = Toy(0.4f, 0.24f, 0.16f, 0.55f, "Grain", 6, 0.8f),
+            ["Eye"] = Toy(1, 1, 1, 0.92f, bump: 0), ["Iris"] = Toy(0.25f, 0.6f, 0.45f, 0.92f, bump: 0), ["Mouth"] = Toy(0.62f, 0.25f, 0.24f), ["Leather"] = Toy(0.52f, 0.33f, 0.22f, 0.5f, scale: 7, bump: 0.8f), ["Sole"] = Toy(0.2f, 0.2f, 0.23f, 0.35f),
+            ["Base"] = Toy(0.8f, 0.76f, 0.71f, 0.45f, scale: 1, bump: 0.8f), ["TileA"] = Toy(0.93f, 0.88f, 0.82f, 0.62f, "Hex", 0.28f, 1), ["TileB"] = Toy(0.9f, 0.86f, 0.8f, 0.55f, scale: 1.3f, bump: 0.6f), ["LiftA"] = Toy(0.86f, 0.62f, 0.41f, 0.55f, "Grain", 0.9f, 0.6f), ["LiftB"] = Toy(0.78f, 0.53f, 0.34f, 0.55f, "Grain", 0.9f, 0.6f),
+            ["Wall4"] = Toy(0.6f, 0.44f, 0.86f, 0.6f, scale: 1, bump: 0.7f), ["Gold"] = Toy(1, 0.78f, 0.36f, 0.8f, scale: 4, bump: 0.15f, metal: 0.85f), ["Suit4"] = Toy(0.52f, 0.38f, 0.86f, 0.62f, scale: 4), ["Skin4"] = Toy(0.98f, 0.7f, 0.82f, 0.55f, scale: 4) };
+        static readonly Dictionary<string, Mat> real = new Dictionary<string, Mat> {
+            ["Bark"] = Real("Bark", 0.7f, 2.2f, 2.1f, 2), ["Leaves"] = Leaves("Leaves", 1.25f, 1.25f, 1.1f), ["Fern"] = Leaves("FernLeaves", 1.7f, 1.55f, 1.3f), ["Ivy"] = Leaves("Leaves", 0.85f, 1, 0.9f), ["Needles"] = Leaves("Needles", 2, 2, 1.7f), ["Blossom"] = Leaves("Leaves", 2.7f, 1, 0.9f),
+            ["Rock"] = Real("Rock", 0.45f, 1.9f, 1.85f, 1.75f), ["Paving"] = Real("Paving", 0.6f, 1.5f, 1.45f, 1.35f), ["Plaster"] = Real("Plaster", 0.6f, 2, 1.9f, 1.7f), ["Tiles"] = Real("Tiles", 0.55f, 1.6f, 1.5f, 1.5f), ["Planks"] = Real("Planks", 0.7f, 1.5f, 1.5f, 1.5f), ["Wood"] = Real("Planks", 0.9f, 0.9f, 0.85f, 0.8f), ["Shutter"] = Real("Plaster", 0.9f, 0.35f, 0.75f, 0.7f),
+            ["Window"] = Plain(0.05f, 0.07f, 0.09f, 0.95f), ["Metal"] = Plain(0.75f, 0.7f, 0.6f, 0.75f, 1), ["Dark"] = Plain(0.12f, 0.12f, 0.14f, 0.5f, 0.6f), ["Visor"] = Plain(0.03f, 0.035f, 0.05f, 0.95f), ["Skin"] = Plain(0.75f, 0.53f, 0.42f, 0.4f), ["Sole"] = Plain(0.06f, 0.06f, 0.06f, 0.2f),
+            ["Jacket"] = Real("Cloth", 4, 1.7f, 0.62f, 0.3f), ["Trousers"] = Real("Cloth", 5, 0.55f, 0.58f, 0.62f), ["Leather"] = Real("Cloth", 7, 0.6f, 0.38f, 0.25f), ["Pack"] = Real("Cloth", 6, 0.6f, 0.8f, 0.55f), ["Roll"] = Real("Cloth", 6, 1.3f, 1.2f, 0.9f), ["Wool"] = Real("Cloth", 9, 0.35f, 0.5f, 0.85f), ["Scarf"] = Real("Cloth", 9, 1.6f, 1.25f, 0.45f),
+            ["Stem"] = Plain(0.25f, 0.42f, 0.15f, 0.3f), ["Petal"] = Plain(0.95f, 0.95f, 0.92f, 0.3f), ["Yellow"] = Plain(0.95f, 0.72f, 0.12f, 0.3f), ["Grass"] = Plain(0.3f, 0.42f, 0.15f, 0.2f), ["Dirt"] = Plain(0.35f, 0.25f, 0.17f, 0.1f),
+            ["Base"] = Real("Rock", 0.4f, 1.7f, 1.6f, 1.5f), ["TileA"] = Real("Paving", 0.6f, 1.55f, 1.5f, 1.4f), ["TileB"] = Real("Paving", 0.6f, 1.3f, 1.27f, 1.22f), ["LiftA"] = Real("Planks", 0.7f, 1.7f, 1.6f, 1.5f), ["LiftB"] = Real("Planks", 0.7f, 1.4f, 1.35f, 1.3f),
+            ["Blade"] = Plain(0.46f, 0.56f, 0.2f, 0.25f), ["Wall4"] = Real("Rock", 0.4f, 1.6f, 1.2f, 2.2f), ["Gold"] = Plain(1, 0.76f, 0.34f, 0.85f, 1), ["Suit4"] = Plain(0.42f, 0.3f, 0.72f, 0.7f, 0.3f), ["Skin4"] = Plain(0.86f, 0.62f, 0.7f, 0.7f, 0.2f) };
+
+        public static float GrassReach => Realistic ? 34 : 28;
+        public static Material Make(string name)
+        {
+            var all = Realistic ? real : toy;
+            if (!all.TryGetValue(name, out var d)) { Debug.LogWarning("No look for " + name); d = Plain(0.7f, 0.7f, 0.7f, 0.4f); }
+            var m = new Material(Resources.Load<Material>("Materials/World")) { name = name };
+            m.SetColor("_BaseColor", d.C); m.SetFloat("_Smoothness", d.Smooth); m.SetFloat("_Metallic", d.Metal); m.SetFloat("_Rim", d.Rim); m.SetFloat("_Local", 1); m.SetFloat("_Fine", Realistic && (d.Tex != null) ? 1 : 0); m.SetFloat("_Bump", d.Bump);
+            m.SetVector("_Scale", Vector4.one * d.Scale); if (d.Tex != null) m.SetTexture("_BaseMap", Tex(d.Tex)); if (d.Bump > 0) m.SetTexture("_NormalMap", Tex(d.Tex + "_N"));
+            if (d.Leaf) { m.SetFloat("_UseUV", 1); m.SetFloat("_Cutoff", 0.4f); m.SetFloat("_Cull", 0); m.SetFloat("_Trans", 0.7f); m.SetFloat("_Wind", 0.012f); }
+            if (d.Thin) { m.SetFloat("_Cull", 0); m.SetFloat("_Trans", 0.4f); m.SetFloat("_Wind", 0.01f); }
+            if (name == "Blade") { m.SetFloat("_UseUV", 1); m.SetFloat("_Blade", 1); m.SetFloat("_Cull", 0); m.SetFloat("_Wind", Realistic ? 0.16f : 0.12f); m.SetFloat("_Trans", 0.4f); m.SetFloat("_Rim", 0); m.SetFloat("_Reach", GrassReach); }
+            return m;
+        }
+        static Texture Tex(string name) => Resources.Load<Texture2D>("Textures/" + name);
+
+        public static Material Land()
+        {
+            var m = new Material(Resources.Load<Material>("Materials/World"));
+            if (Realistic)
+            {
+                m.SetTexture("_BaseMap", Tex("Meadow")); m.SetTexture("_NormalMap", Tex("Meadow_N")); m.SetTexture("_SandMap", Tex("Sand")); m.SetTexture("_RockMap", Tex("Rock"));
+                m.SetColor("_BaseColor", Rgb(1.3f, 1.6f, 1.25f)); m.SetColor("_SandColor", Rgb(1.1f, 1.02f, 0.94f)); m.SetColor("_RockColor", Rgb(1.9f, 1.85f, 1.75f)); m.SetFloat("_Land", 1); m.SetFloat("_Fine", 1); m.SetFloat("_Bump", 1); m.SetFloat("_Smoothness", 0.8f);
+            }
+            else
+            {
+                m.SetTexture("_BaseMap", Tex("Lawn")); m.SetTexture("_NormalMap", Tex("Lawn_N")); m.SetVector("_Scale", Vector4.one * 0.45f);
+                m.SetColor("_BaseColor", Rgb(0.5f, 0.7f, 0.28f)); m.SetColor("_SandColor", Rgb(0.93f, 0.83f, 0.64f)); m.SetColor("_RockColor", Rgb(0.7f, 0.67f, 0.68f)); m.SetFloat("_Land", 0.45f); m.SetFloat("_Bump", 0.6f); m.SetFloat("_Smoothness", 0.6f); m.SetFloat("_Rim", 0.1f);
+            }
+            return m;
+        }
+        public static Material Water()
+        {
+            var m = new Material(Resources.Load<Material>("Materials/Water")); m.SetTexture("_NormalMap", Tex("Ripples_N"));
+            m.SetColor("_Shallow", Realistic ? Rgb(0.32f, 0.5f, 0.46f) : Rgb(0.2f, 0.85f, 0.95f)); m.SetColor("_Deep", Realistic ? Rgb(0.05f, 0.17f, 0.21f) : Rgb(0.05f, 0.45f, 0.9f));
+            m.SetFloat("_Foam", Realistic ? 0.35f : 0.95f); m.SetFloat("_Ripple", Realistic ? 0.12f : 0.07f); m.SetFloat("_Clear", Realistic ? 1.4f : 1.1f); m.SetFloat("_Mirror", Realistic ? 1 : 0); return m;
+        }
+        /// <summary>Rain water left on the paving (realistic style): laid just above a floor, it hides itself where the floor is dry.</summary>
+        public static Material Puddles() { var m = Water(); m.name = "Puddles"; m.SetFloat("_Puddle", 1); m.SetFloat("_Ripple", 0.012f); m.renderQueue = 2995; return m; }
+        public static Material Shafts() => new Material(Resources.Load<Material>("Materials/Shafts"));
+
+        // ---------- sky and light ----------
+        static Material sky; static Color horizon; static Color tint;
+        public static void Light(Light sun)
+        {
+            if (sky == null) sky = new Material(Resources.Load<Material>("Materials/Sky"));
+            sky.SetColor("_Top", Realistic ? Rgb(0.2f, 0.36f, 0.62f) : Rgb(0.16f, 0.55f, 1)); horizon = Realistic ? Rgb(0.82f, 0.76f, 0.7f) : Rgb(0.7f, 0.92f, 1); sky.SetColor("_Horizon", horizon);
+            sky.SetColor("_Ground", Realistic ? Rgb(0.33f, 0.35f, 0.27f) : Rgb(0.55f, 0.7f, 0.6f)); sky.SetColor("_Sun", Realistic ? Rgb(1, 0.72f, 0.42f) : Rgb(1, 0.95f, 0.8f)); sky.SetFloat("_Clouds", Realistic ? 1 : 0);
+            sun.transform.eulerAngles = Realistic ? new Vector3(20, -62, 0) : new Vector3(40, 28, 0); sun.color = Realistic ? Rgb(1, 0.78f, 0.53f) : Rgb(1, 0.93f, 0.8f); sun.intensity = Realistic ? 3.4f : 1.55f;
+            RenderSettings.fogStartDistance = Realistic ? 25 : 50; RenderSettings.fogEndDistance = Realistic ? 230 : 180;
+            sky.SetColor("_CloudDark", Realistic ? Rgb(0.6f, 0.58f, 0.66f) : Rgb(0.75f, 0.79f, 0.84f)); sky.SetColor("_CloudLit", Realistic ? Rgb(1, 0.93f, 0.82f) : Color.white);
+            Shader.SetGlobalVector("_Air", Realistic ? new Vector4(0.011f, 0.05f, 1) : Vector4.zero); Shader.SetGlobalVector("_AirColor", horizon.linear); Shader.SetGlobalVector("_AirSun", sky.GetColor("_Sun").linear);
+            tint = Color.clear; Shader.SetGlobalVector("_SunDir", -sun.transform.forward); Shader.SetGlobalVector("_SkyTint", Vector4.zero); Shader.SetGlobalFloat("_GameTime", 0);
+            RenderSettings.skybox = sky; RenderSettings.fogColor = horizon; DynamicGI.UpdateEnvironment();
+        }
+        /// <summary>Every frame: a touch of the timeline's colour in the sky, and violet while the hero is outside our world. Clouds, wind and water follow the game's time.</summary>
+        public static void Sky(Color timeline, float w, float time, float dt)
+        {
+            var c = Color.Lerp(timeline, Rgb(0.7f, 0.5f, 1), w); c.a = Mathf.Lerp(Realistic ? 0.05f : 0.1f, 0.6f, w);
+            tint = Color.Lerp(tint, c, 1 - Mathf.Exp(-5 * dt)); Shader.SetGlobalVector("_SkyTint", tint.linear); Shader.SetGlobalFloat("_GameTime", time);
+            RenderSettings.fogColor = Color.Lerp(horizon, new Color(tint.r, tint.g, tint.b), tint.a * 0.6f);
+        }
+    }
+
+    /// <summary>The walking hero of the regular game: Blender parts that turn at the joints.</summary>
+    public class HeroRig
+    {
+        public readonly Transform Root;
+        readonly Transform body, head; readonly Transform[] arm = new Transform[2], fore = new Transform[2], thigh = new Transform[2], shin = new Transform[2];
+        readonly Vector3 bodyAt; Vector3 last; float walk, run, air;
+
+        /// <param name="part">Loads one model (name, parent).</param>
+        public HeroRig(System.Func<string, Transform, Transform> part, Transform parent)
+        {
+            bool man = Look.Realistic; string k = man ? "Man_" : "Kid_";
+            Root = new GameObject("Hero").transform; Root.SetParent(parent, false);
+            Transform Add(string name, Transform to, float x, float y) { var t = part(k + name, to); t.localPosition = new Vector3(x, y, 0); return t; }
+            bodyAt = new Vector3(0, man ? 0.96f : 0.64f, 0); body = Add("Body", Root, 0, bodyAt.y); head = Add("Head", body, 0, man ? 0.6f : 0.47f);
+            for (int i = 0; i < 2; i++)
+            {
+                int s = i * 2 - 1; arm[i] = Add("Arm", body, s * (man ? 0.19f : 0.158f), man ? 0.46f : 0.355f); fore[i] = Add("Fore", arm[i], 0, man ? -0.28f : -0.185f);
+                thigh[i] = Add("Thigh", Root, s * (man ? 0.09f : 0.08f), man ? 0.95f : 0.62f); shin[i] = Add("Shin", thigh[i], 0, man ? -0.46f : -0.297f);
+            }
+        }
+
+        public void Pose(Vector3 pos, Quaternion facing, bool grounded, float dt)
+        {
+            var d = pos - last; last = pos; d.y = 0; if (d.magnitude > 2) d = Vector3.zero;
+            bool man = Look.Realistic; float speed = dt > 0 ? d.magnitude / dt : 0, k = 1 - Mathf.Exp(-12 * dt); walk += d.magnitude * (man ? 2.1f : 2.8f);
+            run = Mathf.Lerp(run, Mathf.Clamp01(speed / 5), k); air = Mathf.Lerp(air, grounded ? 0 : 1, k);
+            Root.SetPositionAndRotation(pos, facing);
+            float bob = Mathf.Abs(Mathf.Sin(walk)) * run * (1 - air); body.localPosition = bodyAt + Vector3.up * (bob * 0.05f); body.localRotation = Quaternion.Euler(run * 9, Mathf.Sin(walk) * 7 * run, man ? 0 : Mathf.Sin(walk) * 3 * run);
+            head.localRotation = Quaternion.Euler(-run * 6, -Mathf.Sin(walk) * 6 * run, 0);
+            for (int i = 0; i < 2; i++)
+            {
+                int s = i * 2 - 1; float a = Mathf.Sin(walk) * s, lift = Mathf.Max(0, Mathf.Cos(walk) * s);
+                thigh[i].localRotation = Quaternion.Euler(Mathf.Lerp(-a * 42 * run - lift * 14 * run, s > 0 ? -50 : 8, air), 0, 0);
+                shin[i].localRotation = Quaternion.Euler(Mathf.Lerp(lift * 70 * run + 4, s > 0 ? 65 : 35, air), 0, 0);
+                arm[i].localRotation = Quaternion.Euler(Mathf.Lerp(a * 45 * run, -35, air), 0, s * Mathf.Lerp(man ? 5 : 8, man ? 40 : 55, air));
+                fore[i].localRotation = Quaternion.Euler(Mathf.Lerp(-12 - 60 * run, -25, air), 0, 0);
+            }
+        }
+    }
+}

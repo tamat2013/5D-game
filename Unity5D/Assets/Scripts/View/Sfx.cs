@@ -1,0 +1,57 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Game5D.View
+{
+    /// <summary>All sounds are made in code. The tune plays at the speed of time: it stops when time stops, and runs backwards when time does.</summary>
+    public class Sfx
+    {
+        const int Hz = 44100;
+        readonly AudioSource one, music;
+        readonly Dictionary<GameEvent, AudioClip> clips = new Dictionary<GameEvent, AudioClip>();
+
+        public Sfx(GameObject host)
+        {
+            one = host.AddComponent<AudioSource>(); music = host.AddComponent<AudioSource>();
+            float Tau(float f, float t) => Mathf.Sin(2 * Mathf.PI * f * t);
+            int[] tune = { 0, 4, 7, 9, 12, 9, 7, 4, 5, 9, 12, 14, 12, 9, 7, 5, 0, 4, 7, 12, 16, 12, 9, 7, 5, 7, 9, 5, 7, 4, 2, 7 }, bass = { 0, 5, 0, 7 };
+            const float Beat = 0.21f;
+            float Note(int n, float t) => 262 * Mathf.Pow(2, n / 12f) * t;
+            music.clip = Make("tune", tune.Length * Beat, t =>
+            {
+                int i = Mathf.Min(tune.Length - 1, (int)(t / Beat)); float k = t - i * Beat, b = t % (Beat * 4);
+                float pluck = Mathf.Min(1, k * 200) * Mathf.Exp(-9 * k) * Mathf.Min(1, (Beat - k) * 100), low = Mathf.Min(1, b * 100) * Mathf.Exp(-3.5f * b);
+                return (Tau(Note(tune[i], 1), t) + 0.35f * Tau(Note(tune[i] + 12, 1), t)) * pluck * 0.3f + Tau(Note(bass[i / 8] - 24, 1), t) * low * 0.35f;
+            }, false);
+            music.loop = true; music.volume = 0; music.Play();
+            clips[GameEvent.Jump] = Make("jump", 0.16f, t => Tau(260 + 900 * t, t) * 0.25f);
+            clips[GameEvent.Shard] = Make("shard", 0.7f, t => (Tau(880, t) + Tau(1320, t) * (t > 0.09f ? 1 : 0) + Tau(1760, t) * (t > 0.18f ? 1 : 0)) * 0.18f);
+            clips[GameEvent.Fork] = Make("fork", 0.8f, t => (Tau(220 + 200 * t, t) + Tau(220 - 90 * t, t) + Tau(220, t)) * 0.2f);
+            clips[GameEvent.Shift] = Make("shift", 0.4f, t => Tau(300 + 260 * Mathf.Sin(t * 14), t) * 0.3f);
+            clips[GameEvent.Rewind] = Make("rewind", 0.8f, t => Tau(900 - 900 * t, t) * 0.25f * (0.5f + 0.5f * Tau(18, t)));
+            clips[GameEvent.Death] = Make("death", 0.6f, t => (Tau(170 - 190 * t, t) > 0 ? 0.22f : -0.22f));
+            clips[GameEvent.Reach] = clips[GameEvent.Shard];
+            clips[GameEvent.Ejected] = clips[GameEvent.Shift];
+            clips[GameEvent.Win] = Make("win", 1.6f, t => (Tau(523, t) + Tau(659, t) * (t > 0.15f ? 1 : 0) + Tau(784, t) * (t > 0.3f ? 1 : 0) + Tau(1047, t) * (t > 0.45f ? 1 : 0)) * 0.16f);
+        }
+
+        static AudioClip Make(string name, float seconds, Func<float, float> wave, bool fade = true)
+        {
+            var d = new float[(int)(seconds * Hz)];
+            for (int i = 0; i < d.Length; i++)
+            {
+                float t = i / (float)Hz, k = t / seconds;
+                d[i] = wave(t) * (fade ? Mathf.Min(1, t * 200) * (1 - k) * (1 - k) : 1);
+            }
+            var c = AudioClip.Create(name, d.Length, 1, Hz, false); c.SetData(d, 0); return c;
+        }
+
+        public void Play(GameEvent e) => one.PlayOneShot(clips[e], 0.7f);
+        public void Tick(bool playing, float rate)
+        {
+            music.volume = Mathf.MoveTowards(music.volume, playing ? 0.3f : 0.15f, Time.deltaTime);
+            music.pitch = Mathf.Lerp(music.pitch, playing ? rate : 0.8f, 1 - Mathf.Exp(-6 * Time.deltaTime));
+        }
+    }
+}
