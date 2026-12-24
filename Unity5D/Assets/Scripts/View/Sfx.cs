@@ -21,18 +21,17 @@ namespace Game5D.View
             music.clip = Make("tune", tune.Length * Beat, t =>
             {
                 int i = Mathf.Min(tune.Length - 1, (int)(t / Beat)); float k = t - i * Beat, b = t % (Beat * 4);
-                float pluck = Mathf.Min(1, k * 200) * Mathf.Exp(-9 * k) * Mathf.Min(1, (Beat - k) * 100), low = Mathf.Min(1, b * 100) * Mathf.Exp(-3.5f * b);
-                return (Tau(Note(tune[i], 1), t) + 0.35f * Tau(Note(tune[i] + 12, 1), t)) * pluck * 0.3f + Tau(Note(bass[i / 8] - 24, 1), t) * low * 0.35f;
+                float pluck = Mathf.Min(1, k * 200) * Mathf.Exp(-9 * k) * Mathf.Min(1, (Beat - k) * 100), hum = Mathf.Min(1, b * 100) * Mathf.Exp(-3.5f * b);
+                return (Tau(Note(tune[i], 1), t) + 0.35f * Tau(Note(tune[i] + 12, 1), t)) * pluck * 0.3f + Tau(Note(bass[i / 8] - 24, 1), t) * hum * 0.35f;
             }, false);
             music.loop = true; music.volume = 0; music.Play();
             clips[GameEvent.Jump] = Make("jump", 0.16f, t => Tau(260 + 900 * t, t) * 0.25f);
             clips[GameEvent.Shard] = Make("shard", 0.7f, t => (Tau(880, t) + Tau(1320, t) * (t > 0.09f ? 1 : 0) + Tau(1760, t) * (t > 0.18f ? 1 : 0)) * 0.18f);
             clips[GameEvent.Fork] = Make("fork", 0.8f, t => (Tau(220 + 200 * t, t) + Tau(220 - 90 * t, t) + Tau(220, t)) * 0.2f);
             clips[GameEvent.Shift] = Make("shift", 0.4f, t => Tau(300 + 260 * Mathf.Sin(t * 14), t) * 0.3f);
-            clips[GameEvent.Rewind] = Make("rewind", 0.8f, t => Tau(900 - 900 * t, t) * 0.25f * (0.5f + 0.5f * Tau(18, t)));
-            clips[GameEvent.Death] = Make("death", 0.6f, t => (Tau(170 - 190 * t, t) > 0 ? 0.22f : -0.22f));
-            clips[GameEvent.Reach] = clips[GameEvent.Shard];
-            clips[GameEvent.Ejected] = clips[GameEvent.Shift];
+            clips[GameEvent.Reach] = Make("reach", 0.3f, t => Tau(420 - 500 * t, t) * 0.25f); clips[GameEvent.Press] = Make("press", 0.6f, t => (Tau(392, t) + Tau(523, t) * (t > 0.12f ? 1 : 0)) * 0.2f);
+            clips[GameEvent.Phase] = Make("phase", 0.5f, t => (Tau(180 + 500 * t, t) + Tau(270 + 750 * t, t)) * 0.14f);
+            var noise = new System.Random(3); float low = 0; clips[GameEvent.Splash] = Make("splash", 0.6f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.35f; return low * 0.5f; });
             clips[GameEvent.Win] = Make("win", 1.6f, t => (Tau(523, t) + Tau(659, t) * (t > 0.15f ? 1 : 0) + Tau(784, t) * (t > 0.3f ? 1 : 0) + Tau(1047, t) * (t > 0.45f ? 1 : 0)) * 0.16f);
         }
 

@@ -11,13 +11,13 @@ namespace Game5D.View
     {
         public Camera Cam; public Light Sun; public Volume Effects; public VolumeProfile ToyEffects, RealEffects;
         public Simulation Sim { get; private set; }
-        public int LevelIndex { get; private set; }
+        /// <summary>0 = the regular game, 1 = the visitor from the fourth dimension.</summary>
+        public int Mode { get; private set; }
         public bool InMenu { get; private set; } = true;
-        public bool MapOpen { get; private set; }
-        public bool HintOpen { get; private set; } = true;
 
         WorldView world; Hud hud; Sfx sfx;
-        float yaw = 90, pitch = 18, distance = 6.5f, inside, step; bool jumpQueued;
+        float yaw, pitch = 18, distance = 6.5f, inside, step; bool jumpQueued; int turn, size;
+        static readonly float[] sizes = { 1, Simulation.Small, Simulation.Big };
 
         void Start()
         {
@@ -25,7 +25,7 @@ namespace Game5D.View
             AudioListener.volume = PlayerPrefs.GetFloat("volume", 1);
             sfx = new Sfx(gameObject);
             hud = new Hud(GetComponent<UIDocument>().rootVisualElement, this);
-            Dress(); Load(1); InMenu = true;
+            Load(0); InMenu = true;
         }
 
         bool? firstPerson;
@@ -43,41 +43,32 @@ namespace Game5D.View
         public void SetStyle(bool realistic)
         {
             if (Look.Realistic == realistic) return;
-            limit = 1; Look.Realistic = realistic; world.Destroy(); Dress(); world = new WorldView(Sim);
+            limit = 1; Look.Realistic = realistic; BuildWorld();
         }
         public void SetVolume(float v) { AudioListener.volume = v; PlayerPrefs.SetFloat("volume", v); }
-        void Dress() { Effects.sharedProfile = Look.Realistic ? RealEffects : ToyEffects; Look.Light(Sun); }
+        void BuildWorld() { world?.Destroy(); world = new WorldView(Sim); Effects.sharedProfile = Look.Realistic ? RealEffects : ToyEffects; Look.Light(Sun, Sim.Hour); }
 
-        public static bool IsDone(int i) => PlayerPrefs.GetInt("done" + i, 0) == 1;
+        public static bool IsDone(int mode) => PlayerPrefs.GetInt("finished" + mode, 0) == 1;
 
-        public void Load(int i)
+        public void Load(int mode)
         {
-            world?.Destroy();
-            LevelIndex = i; Sim = new Simulation(Levels.All[i]); world = new WorldView(Sim);
-            yaw = 90; pitch = FirstPerson ? 2 : 18; MapOpen = false; HintOpen = true; InMenu = false; jumpQueued = false;
-            hud.LevelLoaded();
+            Mode = mode; Sim = new Simulation(Levels.All[mode]); BuildWorld();
+            yaw = Sim.Level.SpawnYaw; pitch = FirstPerson ? 2 : 18; InMenu = jumpQueued = false; turn = size = 0; hud.Started();
         }
-        /// <summary>Next level of the same mode; after the last one, back to the menu.</summary>
-        public void Next()
-        {
-            int i = LevelIndex + 1;
-            if (i < Levels.All.Length && Levels.All[i].FourD == Sim.Level.FourD) Load(i); else OpenMenu();
-        }
+        public void Again() => Load(Mode);
         public void OpenMenu() { InMenu = true; SettingsOpen = false; }
         public void Resume() => InMenu = false;
-        public void ToggleMap() => MapOpen = !MapOpen && Sim.Can(Ability.Shift);
 
         void Update()
         {
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
             var k = Keyboard.current;
+            if (k != null) Keys(k);
             bool playing = !InMenu && !Sim.Won;
-            if (k != null) Keys(k, playing);
-            playing = !InMenu && !Sim.Won && !MapOpen;
 
             if (playing)
             {
-                var input = k != null ? ReadMove(k) : default;
+                var input = k != null ? ReadMove(k) : new MoveInput { Face = Ahead };
                 int steps = Mathf.Max(1, Mathf.CeilToInt(dt * 60 - 0.01f));
                 for (int i = 0; i < steps; i++) { Sim.Step(dt / steps, input); input.Jump = false; }
                 jumpQueued = false;
@@ -85,6 +76,7 @@ namespace Game5D.View
             while (Sim.Events.Count > 0) Handle(Sim.Events.Dequeue());
 
             FitResolution();
+            Look.Day(Sun, Sim.Hour); Look.Sky(WorldView.ColorOf(Sim.Current), Mathf.Clamp01(Sim.W / Simulation.MaxW), Sim.T, dt);
             MoveCamera(playing, dt);
             world.Refresh(dt, Cam.transform, inside > 0.8f);
             hud.Refresh(dt);
@@ -111,37 +103,36 @@ namespace Game5D.View
 
         void Handle(GameEvent e)
         {
-            sfx.Play(e); hud.OnEvent(e); if (e == GameEvent.Reach) world.ReachOut();
-            if (e == GameEvent.Win) { PlayerPrefs.SetInt("done" + LevelIndex, 1); PlayerPrefs.Save(); }
+            sfx.Play(e); hud.OnEvent(e); if (e == GameEvent.Reach) world.ReachOut(); if (e == GameEvent.Press) world.Press();
+            if (e == GameEvent.Win) { PlayerPrefs.SetInt("finished" + Mode, 1); PlayerPrefs.Save(); }
         }
 
         // Physical key positions are used, so the game also works with a Hebrew keyboard layout.
-        void Keys(Keyboard k, bool playing)
+        void Keys(Keyboard k)
         {
-            if (k.escapeKey.wasPressedThisFrame) { if (MapOpen) MapOpen = false; else if (InMenu && SettingsOpen) SettingsOpen = false; else InMenu = !InMenu; }
-            if (Sim.Won && !InMenu && k.enterKey.wasPressedThisFrame) { Next(); return; }
-            if (!playing) return;
-            if (k.tabKey.wasPressedThisFrame) ToggleMap();
+            if (k.escapeKey.wasPressedThisFrame) { if (InMenu && SettingsOpen) SettingsOpen = false; else InMenu = !InMenu; }
+            if (InMenu || Sim.Won) return;
             if (k.vKey.wasPressedThisFrame) ToggleView();
-            if (k.hKey.wasPressedThisFrame) HintOpen = !HintOpen;
-            if (k.tKey.wasPressedThisFrame) Sim.Cycle();
-            if (k.fKey.wasPressedThisFrame) Sim.Reach();
-            if (k.rKey.wasPressedThisFrame) Sim.Rewind();
-            if (k.backspaceKey.wasPressedThisFrame) { Load(LevelIndex); return; }
-            if (k.lKey.wasPressedThisFrame && Sim.Level.Sandbox) Sim.Law = (TimeLaw)(((int)Sim.Law + 1) % 3);
-            var digits = new[] { k.digit1Key, k.digit2Key, k.digit3Key };
-            for (int i = 0; i < digits.Length; i++) if (digits[i].wasPressedThisFrame) Sim.Choose(i);
             if (k.spaceKey.wasPressedThisFrame) jumpQueued = true;
+            if (Sim.Level.FourD)
+            {
+                if (k.fKey.wasPressedThisFrame) Sim.UseHand();
+                if (k.eKey.wasPressedThisFrame) turn++;
+                if (k.qKey.wasPressedThisFrame) size = (size + 1) % sizes.Length;
+                return;
+            }
+            if (k.tKey.wasPressedThisFrame) Sim.Cycle();
+            if (k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame) Sim.Choose(0);
+            if (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame) Sim.Choose(1);
         }
 
+        Vector2 Ahead => new Vector2(Mathf.Sin(yaw * Mathf.Deg2Rad), Mathf.Cos(yaw * Mathf.Deg2Rad));
         MoveInput ReadMove(Keyboard k)
         {
-            float f = Axis(k.wKey, k.upArrowKey) - Axis(k.sKey, k.downArrowKey), r = Axis(k.dKey, k.rightArrowKey) - Axis(k.aKey, k.leftArrowKey);
-            float a = yaw * Mathf.Deg2Rad;
-            return new MoveInput {
-                Dir = Vector2.ClampMagnitude(new Vector2(Mathf.Sin(a) * f + Mathf.Cos(a) * r, Mathf.Cos(a) * f - Mathf.Sin(a) * r), 1),
-                Jump = jumpQueued || k.spaceKey.isPressed, Phase = k.leftShiftKey.isPressed || k.rightShiftKey.isPressed,
-                RotX = Axis(k.eKey) - Axis(k.qKey), RotY = Axis(k.cKey) - Axis(k.zKey) };
+            float f = Axis(k.wKey, k.upArrowKey) - Axis(k.sKey, k.downArrowKey), r = Axis(k.dKey, k.rightArrowKey) - Axis(k.aKey, k.leftArrowKey); var a = Ahead; bool shift = k.leftShiftKey.isPressed || k.rightShiftKey.isPressed, four = Sim.Level.FourD; if (Sim.Mirrored) r = -r;
+            // Outside the 3D world the visitor flies where they look.
+            float up = four ? Mathf.Sin((FirstPerson ? -pitch : 12 - pitch) * Mathf.Deg2Rad) * f + Axis(k.spaceKey) : 0;
+            return new MoveInput { Dir = Vector2.ClampMagnitude(new Vector2(a.x * f + a.y * r, a.y * f - a.x * r), 1), Face = a, Jump = jumpQueued || k.spaceKey.isPressed, Run = shift && !four, Phase = shift, Up = up, Turn = turn, Size = sizes[size] };
         }
         static float Axis(params UnityEngine.InputSystem.Controls.KeyControl[] keys) { foreach (var k in keys) if (k.isPressed) return 1; return 0; }
 
@@ -150,31 +141,38 @@ namespace Game5D.View
             if (playing && Mouse.current != null && UnityEngine.Cursor.lockState == CursorLockMode.Locked)
             {
                 var d = Mouse.current.delta.ReadValue() * 0.12f;
-                yaw += d.x; pitch = FirstPerson ? Mathf.Clamp(pitch - d.y, -85, 85) : Mathf.Clamp(pitch - d.y, -25, 75);
+                yaw += Sim.Mirrored ? -d.x : d.x; pitch = FirstPerson ? Mathf.Clamp(pitch - d.y, -85, 85) : Mathf.Clamp(pitch - d.y, -25, 75);
             }
-            if (InMenu && !Sim.Started) yaw += dt * 4;
+            bool title = InMenu && !Sim.Started; if (title) yaw += dt * 4;
             // The camera slides between the eyes and its place behind the hero.
-            bool eyes = FirstPerson && !Sim.Won && !(InMenu && !Sim.Started); float speed = new Vector2(Sim.Vel.x, Sim.Vel.z).magnitude;
+            bool eyes = FirstPerson && !Sim.Won && !title; float speed = new Vector2(Sim.Vel.x, Sim.Vel.z).magnitude;
             inside = Mathf.MoveTowards(inside, eyes ? 1 : 0, dt * 3.5f); float close = Mathf.SmoothStep(0, 1, inside);
             if (Sim.Grounded && playing) step += speed * dt * 1.7f;
-            float bob = Sim.Grounded && playing ? Mathf.Clamp01(speed / 5) : 0; Cam.fieldOfView = Mathf.Lerp(62, 70, close);
-            var target = Sim.Pos + Vector3.up * Mathf.Lerp(1.3f, Sim.Height * 0.9f + 0.03f * bob * Mathf.Sin(step * 2), close); var rot = Quaternion.Euler(pitch, yaw, 0); var back = rot * Vector3.back;
-            float want = FreeDistance(target, back, InMenu && !Sim.Started ? 16 : 6.5f);
+            float bob = Sim.Grounded && playing ? Mathf.Clamp01(speed / 5) : 0; Cam.fieldOfView = Mathf.Lerp(62, 70 + Mathf.Clamp(speed - Simulation.Speed, 0, 4) * 1.2f, close);
+            var target = Sim.Pos + Vector3.up * Mathf.Lerp(1.3f * Sim.Size, Sim.Tall * 0.9f + 0.03f * bob * Mathf.Sin(step * 2), close); var rot = Quaternion.Euler(pitch, yaw, 0); var back = rot * Vector3.back;
+            float want = FreeDistance(target, back, title ? 16 : 6.5f * Mathf.Lerp(1, Sim.Size, 0.7f));
             distance = want < distance ? want : Mathf.Lerp(distance, want, 1 - Mathf.Exp(-5 * dt));
             Cam.transform.SetPositionAndRotation(target + back * (distance * (1 - close)) + rot * Vector3.right * (0.02f * bob * close * Mathf.Sin(step)), rot);
-
-            Look.Sky(WorldView.ColorOf(Sim.Current), Mathf.Clamp01(Sim.W / Simulation.MaxW), Sim.T, dt);
+            Shader.SetGlobalFloat("_Veil", distance * 0.85f * (1 - close));      // leaves between the camera and the hero disappear
+            MirrorPicture();
         }
 
-        /// <summary>Pull the camera in when a solid box is between it and the hero.</summary>
+        // Someone who turned over through the fourth dimension sees the whole world as in a mirror.
+        void OnEnable() { RenderPipelineManager.beginCameraRendering += Flip; RenderPipelineManager.endCameraRendering += Unflip; }
+        void OnDisable() { RenderPipelineManager.beginCameraRendering -= Flip; RenderPipelineManager.endCameraRendering -= Unflip; GL.invertCulling = false; }
+        void Flip(ScriptableRenderContext _, Camera c) { if (c == Cam) GL.invertCulling = Sim.Mirrored; }
+        void Unflip(ScriptableRenderContext _, Camera c) => GL.invertCulling = false;
+        void MirrorPicture() { Cam.ResetProjectionMatrix(); if (Sim.Mirrored) Cam.projectionMatrix *= Matrix4x4.Scale(new Vector3(-1, 1, 1)); }
+
+        /// <summary>Pull the camera in when the ground or something solid is between it and the hero.</summary>
         float FreeDistance(Vector3 from, Vector3 dir, float max)
         {
-            var boxes = Sim.Boxes();
+            var boxes = Sim.Near(Sim.Pos, max + 2); float water = Sim.Water + 0.2f; bool wet = from.y < water;
             for (float d = 0.5f; d < max; d += 0.2f)
             {
-                var p = from + dir * d; if (from.y > 1 && p.y < 0.35f) return Mathf.Max(0.6f, d - 0.2f);
+                var p = from + dir * d; if (p.y < Sim.Level.Ground.At(p.x, p.z) + 0.3f || !wet && p.y < water) return Mathf.Max(0.6f, d - 0.2f);
                 foreach (var b in boxes)
-                    if (b.On && !b.Def.Door && (b.Def.Kind == Kind.Floor || b.Def.Kind == Kind.Wall4) && Mathf.Abs(p.x - b.P.x) < b.H.x + 0.25f && Mathf.Abs(p.y - b.P.y) < b.H.y + 0.25f && Mathf.Abs(p.z - b.P.z) < b.H.z + 0.25f)
+                    if (b.H.x + b.H.z > 0.8f && !(b.Def.Kind == Kind.Solid && Sim.W > 0.3f) && Mathf.Abs(p.x - b.P.x) < b.H.x + 0.25f && Mathf.Abs(p.y - b.P.y) < b.H.y + 0.25f && Mathf.Abs(p.z - b.P.z) < b.H.z + 0.25f)
                         return Mathf.Max(0.6f, d - 0.2f);
             }
             return max;

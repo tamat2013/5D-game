@@ -44,11 +44,16 @@ namespace Game5D.View
             ["Base"] = Real("Rock", 0.4f, 1.7f, 1.6f, 1.5f), ["TileA"] = Real("Paving", 0.42f, 1.55f, 1.5f, 1.4f), ["TileB"] = Real("Paving", 0.42f, 1.3f, 1.27f, 1.22f), ["LiftA"] = Real("Planks", 0.7f, 1.7f, 1.6f, 1.5f), ["LiftB"] = Real("Planks", 0.7f, 1.4f, 1.35f, 1.3f),
             ["Blade"] = Plain(0.46f, 0.56f, 0.2f, 0.25f), ["Wall4"] = Real("Rock", 0.4f, 1.6f, 1.2f, 2.2f), ["Gold"] = Plain(1, 0.76f, 0.34f, 0.85f, 1), ["Suit4"] = Plain(0.42f, 0.3f, 0.72f, 0.7f, 0.3f), ["Skin4"] = Plain(0.86f, 0.62f, 0.7f, 0.7f, 0.2f) };
 
+        /// <summary>The second map has autumn colours, so it never looks like the first one.</summary>
+        public static bool Autumn;
+        static readonly Dictionary<string, Color> autumnToy = new Dictionary<string, Color> { ["Leaf"] = Rgb(0.9f, 0.46f, 0.13f), ["LeafB"] = Rgb(0.98f, 0.66f, 0.2f), ["LeafDark"] = Rgb(0.58f, 0.22f, 0.12f), ["Pine"] = Rgb(0.44f, 0.32f, 0.66f), ["PineB"] = Rgb(0.6f, 0.45f, 0.8f), ["PineDark"] = Rgb(0.24f, 0.17f, 0.4f), ["Blade"] = Rgb(0.92f, 0.72f, 0.28f), ["Roof"] = Rgb(0.3f, 0.36f, 0.62f), ["RoofB"] = Rgb(0.38f, 0.45f, 0.72f) };
+        static readonly Dictionary<string, Color> autumnReal = new Dictionary<string, Color> { ["Leaves"] = Rgb(2.7f, 1.15f, 0.45f), ["Ivy"] = Rgb(2.2f, 0.7f, 0.4f), ["Fern"] = Rgb(2.3f, 1.3f, 0.6f), ["Needles"] = Rgb(2.1f, 1.7f, 1.1f), ["Blossom"] = Rgb(2.6f, 1.7f, 0.5f), ["Blade"] = Rgb(0.7f, 0.52f, 0.22f) };
         public static float GrassReach => Realistic ? 34 : 28;
         public static Material Make(string name)
         {
             var all = Realistic ? real : toy;
             if (!all.TryGetValue(name, out var d)) { Debug.LogWarning("No look for " + name); d = Plain(0.7f, 0.7f, 0.7f, 0.4f); }
+            if (Autumn && (Realistic ? autumnReal : autumnToy).TryGetValue(name, out var warm)) d.C = warm;
             var m = new Material(Resources.Load<Material>("Materials/World")) { name = name };
             m.SetColor("_BaseColor", d.C); m.SetFloat("_Smoothness", d.Smooth); m.SetFloat("_Metallic", d.Metal); m.SetFloat("_Rim", d.Rim); m.SetFloat("_Local", 1); m.SetFloat("_Fine", !Realistic || d.Tex == null ? 0 : d.Tex == "Paving" || d.Tex == "Planks" ? 0.05f : 1); m.SetFloat("_Bump", d.Bump);
             m.SetVector("_Scale", Vector4.one * d.Scale); if (d.Tex != null) m.SetTexture("_BaseMap", Tex(d.Tex)); if (d.Bump > 0) m.SetTexture("_NormalMap", Tex(d.Tex + "_N"));
@@ -65,12 +70,12 @@ namespace Game5D.View
             if (Realistic)
             {
                 m.SetTexture("_BaseMap", Tex("Meadow")); m.SetTexture("_NormalMap", Tex("Meadow_N")); m.SetTexture("_SandMap", Tex("Sand")); m.SetTexture("_RockMap", Tex("Rock"));
-                m.SetColor("_BaseColor", Rgb(1.15f, 1.75f, 0.8f)); m.SetColor("_SandColor", Rgb(1.1f, 1.02f, 0.94f)); m.SetColor("_RockColor", Rgb(1.9f, 1.85f, 1.75f)); m.SetFloat("_Land", 1); m.SetFloat("_Fine", 1); m.SetFloat("_Bump", 1); m.SetFloat("_Smoothness", 0.8f);
+                m.SetColor("_BaseColor", Autumn ? Rgb(1.75f, 1.5f, 0.75f) : Rgb(1.15f, 1.75f, 0.8f)); m.SetColor("_SandColor", Rgb(1.1f, 1.02f, 0.94f)); m.SetColor("_RockColor", Rgb(1.9f, 1.85f, 1.75f)); m.SetFloat("_Land", 1); m.SetFloat("_Fine", 1); m.SetFloat("_Bump", 1); m.SetFloat("_Smoothness", 0.8f);
             }
             else
             {
                 m.SetTexture("_BaseMap", Tex("Lawn")); m.SetTexture("_NormalMap", Tex("Lawn_N")); m.SetVector("_Scale", Vector4.one * 0.45f);
-                m.SetColor("_BaseColor", Rgb(0.5f, 0.7f, 0.28f)); m.SetColor("_SandColor", Rgb(0.93f, 0.83f, 0.64f)); m.SetColor("_RockColor", Rgb(0.7f, 0.67f, 0.68f)); m.SetFloat("_Land", 0.45f); m.SetFloat("_Bump", 0.6f); m.SetFloat("_Smoothness", 0.6f); m.SetFloat("_Rim", 0.1f);
+                m.SetColor("_BaseColor", Autumn ? Rgb(0.95f, 0.74f, 0.35f) : Rgb(0.5f, 0.7f, 0.28f)); m.SetColor("_SandColor", Rgb(0.93f, 0.83f, 0.64f)); m.SetColor("_RockColor", Rgb(0.7f, 0.67f, 0.68f)); m.SetFloat("_Land", 0.45f); m.SetFloat("_Bump", 0.6f); m.SetFloat("_Smoothness", 0.6f); m.SetFloat("_Rim", 0.1f);
             }
             return m;
         }
@@ -80,23 +85,45 @@ namespace Game5D.View
             m.SetColor("_Shallow", Realistic ? Rgb(0.32f, 0.5f, 0.46f) : Rgb(0.2f, 0.85f, 0.95f)); m.SetColor("_Deep", Realistic ? Rgb(0.05f, 0.17f, 0.21f) : Rgb(0.05f, 0.45f, 0.9f));
             m.SetFloat("_Foam", Realistic ? 0.35f : 0.95f); m.SetFloat("_Ripple", Realistic ? 0.12f : 0.07f); m.SetFloat("_Clear", Realistic ? 1.4f : 1.1f); m.SetFloat("_Mirror", Realistic ? 1 : 0); return m;
         }
-        /// <summary>Rain water left on the paving (realistic style): laid just above a floor, it hides itself where the floor is dry.</summary>
-        public static Material Puddles() { var m = Water(); m.name = "Puddles"; m.SetFloat("_Puddle", 1); m.SetFloat("_Ripple", 0.012f); m.renderQueue = 2995; return m; }
         public static Material Shafts() => new Material(Resources.Load<Material>("Materials/Shafts"));
 
         // ---------- sky and light ----------
-        static Material sky; static Color horizon; static Color tint;
-        public static void Light(Light sun)
+        static Material sky; static Color horizon, tint;
+        /// <summary>0 = day, 1 = night.</summary>
+        public static float Night { get; private set; }
+        /// <summary>The parts of the light that do not depend on the hour. Call after a style change or a new map.</summary>
+        public static void Light(Light sun, float hour)
         {
             if (sky == null) sky = new Material(Resources.Load<Material>("Materials/Sky"));
-            sky.SetColor("_Top", Realistic ? Rgb(0.2f, 0.36f, 0.62f) : Rgb(0.16f, 0.55f, 1)); horizon = Realistic ? Rgb(0.82f, 0.76f, 0.7f) : Rgb(0.7f, 0.92f, 1); sky.SetColor("_Horizon", horizon);
-            sky.SetColor("_Ground", Realistic ? Rgb(0.33f, 0.35f, 0.27f) : Rgb(0.55f, 0.7f, 0.6f)); sky.SetColor("_Sun", Realistic ? Rgb(1, 0.72f, 0.42f) : Rgb(1, 0.95f, 0.8f)); sky.SetFloat("_Clouds", Realistic ? 1 : 0);
-            sun.transform.eulerAngles = Realistic ? new Vector3(20, -62, 0) : new Vector3(40, 28, 0); sun.color = Realistic ? Rgb(1, 0.78f, 0.53f) : Rgb(1, 0.93f, 0.8f); sun.intensity = Realistic ? 3.4f : 1.55f;
-            RenderSettings.fogStartDistance = Realistic ? 25 : 50; RenderSettings.fogEndDistance = Realistic ? 230 : 180;
-            sky.SetColor("_CloudDark", Realistic ? Rgb(0.6f, 0.58f, 0.66f) : Rgb(0.75f, 0.79f, 0.84f)); sky.SetColor("_CloudLit", Realistic ? Rgb(1, 0.93f, 0.82f) : Color.white);
-            Shader.SetGlobalVector("_Air", Realistic ? new Vector4(0.011f, 0.05f, 1) : Vector4.zero); Shader.SetGlobalVector("_AirColor", horizon.linear); Shader.SetGlobalVector("_AirSun", sky.GetColor("_Sun").linear);
-            tint = Color.clear; Shader.SetGlobalVector("_SunDir", -sun.transform.forward); Shader.SetGlobalVector("_SkyTint", Vector4.zero); Shader.SetGlobalFloat("_GameTime", 0);
-            RenderSettings.skybox = sky; RenderSettings.fogColor = horizon; DynamicGI.UpdateEnvironment();
+            sky.SetFloat("_Clouds", Realistic ? 1 : 0); RenderSettings.skybox = sky; RenderSettings.fogStartDistance = Realistic ? 25 : 60; RenderSettings.fogEndDistance = Realistic ? 260 : 230;
+            Shader.SetGlobalVector("_Air", Realistic ? new Vector4(0.008f, 0.05f, 1) : Vector4.zero);
+            tint = Color.clear; Shader.SetGlobalVector("_SkyTint", Vector4.zero); Shader.SetGlobalFloat("_GameTime", 0);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight; Day(sun, 13); DynamicGI.UpdateEnvironment(); Day(sun, hour);
+        }
+        /// <summary>Every frame: the sun, the moon and all colours of the sky follow the hour of the game's time.</summary>
+        public static void Day(Light sun, float hour)
+        {
+            float a = (hour - 6) / 12 * Mathf.PI; var up = new Vector3(Mathf.Cos(a), 0.85f * Mathf.Sin(a), -0.5f).normalized; bool moon = up.y < 0; float h = Mathf.Abs(up.y);
+            float day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.12f, 0.25f, up.y)), dusk = Mathf.Exp(-up.y * up.y / 0.05f) * 0.9f; Night = 1 - day;
+            Color Mix(Color night, Color noon, Color low) => Color.Lerp(Color.Lerp(night, noon, day), low, dusk);
+            bool r = Realistic; Color top, ground, light;
+            if (r)
+            {
+                top = Mix(Rgb(0.02f, 0.035f, 0.1f), Rgb(0.17f, 0.35f, 0.66f), Rgb(0.2f, 0.27f, 0.5f)); horizon = Mix(Rgb(0.07f, 0.1f, 0.19f), Rgb(0.74f, 0.79f, 0.84f), Rgb(0.93f, 0.6f, 0.42f)); ground = Mix(Rgb(0.03f, 0.04f, 0.05f), Rgb(0.33f, 0.35f, 0.27f), Rgb(0.28f, 0.24f, 0.2f));
+                light = moon ? Rgb(0.6f, 0.72f, 1) : Color.Lerp(Rgb(1, 0.92f, 0.8f), Rgb(1, 0.6f, 0.33f), dusk);
+                sky.SetColor("_CloudDark", Mix(Rgb(0.04f, 0.05f, 0.09f), Rgb(0.56f, 0.6f, 0.68f), Rgb(0.45f, 0.36f, 0.42f))); sky.SetColor("_CloudLit", Mix(Rgb(0.13f, 0.16f, 0.25f), Rgb(1, 0.98f, 0.95f), Rgb(1, 0.72f, 0.5f)));
+            }
+            else
+            {
+                top = Mix(Rgb(0.05f, 0.1f, 0.32f), Rgb(0.16f, 0.55f, 1), Rgb(0.4f, 0.42f, 0.88f)); horizon = Mix(Rgb(0.17f, 0.26f, 0.54f), Rgb(0.72f, 0.92f, 1), Rgb(1, 0.7f, 0.56f)); ground = Mix(Rgb(0.09f, 0.13f, 0.26f), Rgb(0.55f, 0.7f, 0.6f), Rgb(0.6f, 0.5f, 0.52f));
+                light = moon ? Rgb(0.62f, 0.75f, 1) : Color.Lerp(Rgb(1, 0.94f, 0.82f), Rgb(1, 0.72f, 0.46f), dusk);
+            }
+            if (Autumn) { horizon = Color.Lerp(horizon, Rgb(1, 0.74f, 0.5f), 0.45f); light = Color.Lerp(light, Rgb(1, 0.76f, 0.48f), 0.5f); }
+            var shine = moon ? light * 0.6f : light; sky.SetColor("_Top", top); sky.SetColor("_Horizon", horizon); sky.SetColor("_Ground", ground); sky.SetColor("_Sun", shine);
+            // The light goes out while the sun and the moon change places at the horizon.
+            sun.transform.rotation = Quaternion.LookRotation(moon ? new Vector3(up.x, up.y, -up.z) : -up); sun.color = light; sun.intensity = Mathf.SmoothStep(0, 1, h / 0.16f) * (moon ? r ? 0.8f : 0.5f : r ? 3.2f : 1.55f);
+            Shader.SetGlobalVector("_SunDir", -sun.transform.forward); Shader.SetGlobalVector("_AirColor", horizon.linear); Shader.SetGlobalVector("_AirSun", (shine * Mathf.Lerp(0.25f, 1, day)).linear); Shader.SetGlobalFloat("_Night", Night);
+            RenderSettings.ambientSkyColor = Color.Lerp(top, horizon, 0.45f) * (r ? 1 : Autumn ? 1.25f : 1.05f); RenderSettings.ambientEquatorColor = horizon * 0.72f; RenderSettings.ambientGroundColor = ground * 0.6f; RenderSettings.reflectionIntensity = Mathf.Lerp(0.12f, 1, day);
         }
         /// <summary>Every frame: a touch of the timeline's colour in the sky, and violet while the hero is outside our world. Clouds, wind and water follow the game's time.</summary>
         public static void Sky(Color timeline, float w, float time, float dt)

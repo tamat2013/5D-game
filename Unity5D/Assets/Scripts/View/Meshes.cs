@@ -52,60 +52,112 @@ namespace Game5D.View
         }
 
         /// <summary>Coloured trim along the 12 edges of a box.</summary>
-        public void Outline(Vector3 s, float t)
+        public void Outline(Vector3 at, Vector3 s, float t)
         {
             for (int axis = 0; axis < 3; axis++) foreach (int a in new[] { -1, 1 }) foreach (int b in new[] { -1, 1 })
             {
                 Vector3 c = Vector3.zero, size = Vector3.one * t;
                 c[(axis + 1) % 3] = a * s[(axis + 1) % 3] / 2; c[(axis + 2) % 3] = b * s[(axis + 2) % 3] / 2; size[axis] = s[axis] + t;
-                Box(c, size);
+                Box(at + c, size);
             }
         }
 
-        /// <summary>A platform: base (0) and two kinds of tiles (1, 2), so speed and distance can be read.</summary>
-        public void Ground(Vector3 s, bool real, bool lift)
+        /// <summary>A floor of boards laid side by side along its longer side.</summary>
+        public void Boards(Vector3 c, Vector3 s, float width, float gap)
         {
-            float t = Mathf.Min(real ? 0.1f : 0.16f, s.y / 2), gap = real ? 0.025f : lift ? 0.016f : 0.02f;
-            RoundBox(new Vector3(0, -t / 4, 0), new Vector3(s.x - gap, s.y - t / 2, s.z - gap), real ? 0.03f : 0.06f);
-            var rnd = new System.Random((int)(s.x * 13 + s.z * 7));
-            if (!real && !lift)
+            int along = s.x >= s.z ? 0 : 2, n = Mathf.Max(1, Mathf.RoundToInt(s[along] / width)); float w = s[along] / n;
+            for (int i = 0; i < n; i++) { var p = c; p[along] += (i + 0.5f) * w - s[along] / 2; var q = s; q[along] = w - gap; RoundBox(p, q, 0.025f, i % 2 % Sub.Count); }
+        }
+
+        /// <summary>Beams on the edges of a box, and belts around a tall one.</summary>
+        public void Frame(Vector3 c, Vector3 s, float t)
+        {
+            foreach (int i in new[] { -1, 1 }) foreach (int k in new[] { -1, 1 }) RoundBox(c + new Vector3(i * (s.x - t) / 2, 0, k * (s.z - t) / 2), new Vector3(t, s.y, t), 0.025f);
+            int belts = Mathf.Max(1, Mathf.RoundToInt(s.y / 1.5f));
+            for (int b = 0; b <= belts; b++)
             {
-                // One paved floor inside a smooth kerb.
-                float k = Mathf.Min(0.24f, Mathf.Min(s.x, s.z) * 0.12f); RoundBox(new Vector3(0, s.y / 2 - t / 2, 0), new Vector3(s.x - 2 * k, t, s.z - 2 * k), 0.012f, 1);
-                foreach (int e in new[] { -1, 1 })
-                {
-                    Kerb(new Vector3(0, 0, e * (s.z - k) / 2), new Vector3(s.x, 0, k)); Kerb(new Vector3(e * (s.x - k) / 2, 0, 0), new Vector3(k, 0, s.z - 2 * k));
-                }
-                return;
+                float y = Mathf.Lerp(-(s.y - t) / 2, (s.y - t) / 2, b / (float)belts);
+                foreach (int i in new[] { -1, 1 })
+                { RoundBox(c + new Vector3(0, y, i * (s.z - t) / 2), new Vector3(s.x - 2 * t, t, t * 0.9f), 0.025f); RoundBox(c + new Vector3(i * (s.x - t) / 2, y, 0), new Vector3(t * 0.9f, t, s.z - 2 * t), 0.025f); }
             }
-            void Kerb(Vector3 at, Vector3 size)
+        }
+
+        /// <summary>Single bricks that stand out a little from a smooth wall.</summary>
+        public void Bricks(Vector3 c, Vector3 s, float perMetre)
+        {
+            var rnd = new System.Random((int)(c.x * 31 + c.z * 17 + s.y * 7)); float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+            foreach (int axis in new[] { 0, 2 }) foreach (int sign in new[] { -1, 1 })
             {
-                int axis = size.x > size.z ? 0 : 2, n = Mathf.Max(1, Mathf.RoundToInt(size[axis] / 1.2f)); float len = size[axis] / n;
+                int side = 2 - axis; if (s[side] < 1.2f || s.y < 1.2f) continue;
+                int n = Mathf.RoundToInt(s[side] * s.y * perMetre);
                 for (int i = 0; i < n; i++)
                 {
-                    var c = at + Vector3.up * (s.y / 2 - t / 2 + 0.012f); c[axis] += (i + 0.5f) * len - size[axis] / 2; var d = size; d.y = t + 0.024f; d[axis] = len; d -= new Vector3(0.012f, 0, 0.012f);
-                    RoundBox(c, d, 0.035f, 2, 3);
+                    var size = Vector3.one * 0.1f; size[side] = R(0.45f, 0.8f); size.y = R(0.24f, 0.36f); var p = c; p[axis] += sign * s[axis] / 2;
+                    p[side] += R(-1, 1) * (s[side] - size[side] - 0.2f) / 2; p.y += R(-1, 1) * (s.y - size.y - 0.2f) / 2; RoundBox(p, size, 0.04f, 0, 2);
                 }
             }
-            // The realistic floor is one cobbled surface: its photo has the stones and the joints.
-            if (real && !lift) { Tile(s.x / 2, s.z / 2, s.x, s.z, 1, 0.022f, 1); return; }
-            // Stone slabs in rows of different lengths, or the boards of a wooden lift.
-            float row = lift ? 0.3f : 0.95f; int rows = Mathf.Max(1, Mathf.RoundToInt(s.z / row)); row = s.z / rows;
-            for (int j = 0; j < rows; j++)
-                for (float x = 0; x < s.x - 0.01f;)
-                {
-                    float len = lift ? s.x : 0.8f + 0.9f * (float)rnd.NextDouble(); if (s.x - x - len < 0.6f) len = s.x - x;
-                    Tile(x + len / 2, (j + 0.5f) * row, len, row, 1 + rnd.Next(2), 0.022f, 1); x += len;
-                }
-            void Tile(float x, float z, float w, float d, int sub, float r, int seg) =>
-                RoundBox(new Vector3(x - s.x / 2, s.y / 2 - t / 2, z - s.z / 2), new Vector3(w - gap, t, d - gap), r, sub, seg);
         }
 
-        /// <summary>A laser gate: a haze (0) with bright upright beams in it (1).</summary>
-        public void Beams(Vector3 s)
+        /// <summary>Natural rock that fills a box: soft edges and an uneven surface. Its top stays level, so it can be walked on.</summary>
+        public void Rock(Vector3 c, Vector3 s)
         {
-            Box(Vector3.zero, s, 0); bool alongX = s.x > s.z; float len = Mathf.Max(s.x, s.z); int n = Mathf.Max(2, Mathf.RoundToInt(len / 0.42f));
-            for (int i = 0; i < n; i++) { float at = ((i + 0.5f) / n - 0.5f) * len; RoundBox(alongX ? new Vector3(at, 0, 0) : new Vector3(0, 0, at), new Vector3(0.07f, s.y, 0.07f), 0.03f, 1); }
+            Vector3 h = s / 2 + Vector3.one * 0.12f; float r = Mathf.Min(0.4f, Mathf.Min(h.x, Mathf.Min(h.y, h.z)) * 0.6f); var inner = h - Vector3.one * r; float top = c.y + s.y / 2 + 0.03f;
+            Vector3 At(int axis, int sign, float a, float b)
+            {
+                var p = Vector3.zero; p[axis] = sign * h[axis]; p[(axis + 1) % 3] = a; p[(axis + 2) % 3] = sign * b;
+                var near = new Vector3(Mathf.Clamp(p.x, -inner.x, inner.x), Mathf.Clamp(p.y, -inner.y, inner.y), Mathf.Clamp(p.z, -inner.z, inner.z)); var n = (p - near).normalized; var q = c + near + n * r;
+                float bump = Mathf.PerlinNoise(q.x * 0.9f + 40, q.y * 0.9f + q.z * 0.5f) * 0.6f + Mathf.PerlinNoise(q.z * 1.9f + 70, q.y * 1.9f - q.x) * 0.4f;
+                q += n * ((bump - 0.35f) * 0.5f); q.y = Mathf.Min(q.y, top); return q;
+            }
+            for (int axis = 0; axis < 3; axis++) foreach (int sign in new[] { -1, 1 })
+            {
+                float ha = h[(axis + 1) % 3], hb = h[(axis + 2) % 3]; int na = Mathf.Clamp(Mathf.CeilToInt(ha * 2 / 0.35f), 3, 40), nb = Mathf.Clamp(Mathf.CeilToInt(hb * 2 / 0.35f), 3, 40), k = V.Count;
+                for (int i = 0; i <= na; i++) for (int j = 0; j <= nb; j++)
+                {
+                    float a = -ha + 2 * ha * i / na, b = -hb + 2 * hb * j / nb; const float e = 0.12f; V.Add(At(axis, sign, a, b));
+                    N.Add(Vector3.Cross(At(axis, sign, a + e, b) - At(axis, sign, a - e, b), At(axis, sign, a, b + e) - At(axis, sign, a, b - e)).normalized);
+                    if (i < na && j < nb) { int v = k + i * (nb + 1) + j; Sub[0].AddRange(new[] { v, v + nb + 1, v + nb + 2, v, v + nb + 2, v + 1 }); }
+                }
+            }
+        }
+
+        /// <summary>A flat polygon with any number of corners, clockwise when seen from the front.</summary>
+        public void Face(params Vector3[] p)
+        {
+            var n = Vector3.Cross(p[1] - p[0], p[2] - p[0]).normalized; int k = V.Count; foreach (var q in p) { V.Add(q); N.Add(n); }
+            for (int i = 1; i + 1 < p.Length; i++) Sub[0].AddRange(new[] { k, k + i, k + i + 1 });
+        }
+
+        /// <summary>The tiles of a gable roof (this mesh) over a filled attic (the other mesh). s = width, rise, depth; the ridge runs along the longer side.</summary>
+        public void Gable(Vector3 c, Vector3 s, MeshKit attic, bool tiles)
+        {
+            bool alongX = s.x >= s.z; float len = alongX ? s.x : s.z, half = (alongX ? s.z : s.x) / 2, rise = s.y, over = 0.45f; var foot = c - Vector3.up * rise / 2; var turn = alongX ? Quaternion.identity : Quaternion.Euler(0, 90, 0);
+            Vector3 P(float x, float y, float z) => foot + turn * new Vector3(x, y, z);
+            float e = len / 2 - over, d = half - over, k = rise * over / half;
+            foreach (int i in new[] { -1, 1 })
+            {
+                var end = new[] { P(i * e, 0, -d), P(i * e, k, -d), P(i * e, rise, 0), P(i * e, k, d), P(i * e, 0, d) }; if (i < 0) System.Array.Reverse(end); attic.Face(end);
+                var side = new[] { P(-e, 0, i * d), P(-e, k, i * d), P(e, k, i * d), P(e, 0, i * d) }; if (i > 0) System.Array.Reverse(side); attic.Face(side);
+            }
+            attic.Face(P(-e, 0, d), P(-e, 0, -d), P(e, 0, -d), P(e, 0, d));
+            float slope = Mathf.Sqrt(half * half + rise * rise), angle = Mathf.Atan2(rise, half) * Mathf.Rad2Deg; int rows = tiles ? Mathf.RoundToInt(slope / 0.5f) : 1, cols = tiles ? Mathf.RoundToInt(len / 0.72f) : 1; float row = slope / rows, col = len / cols;
+            foreach (int i in new[] { -1, 1 })
+            {
+                var q = turn * Quaternion.Euler(i * angle, 0, 0);
+                for (int r = 0; r < rows; r++)
+                {
+                    float at = (r + 0.5f) / rows; var mid = P(0, rise * at, i * half * (1 - at)) + q * Vector3.up * 0.08f; var lay = q * Quaternion.Euler(tiles ? i * -5 : 0, 0, 0);
+                    for (int t = 0; t < cols; t++) RoundBox(mid + turn * new Vector3((t + 0.5f) * col - len / 2, 0, 0), new Vector3(col - (tiles ? 0.02f : 0), 0.14f, row + (tiles ? 0.1f : 0.06f)), 0.05f, (r * 7 + t * 3) % 5 / 3 % Sub.Count, 1, lay);
+                }
+            }
+            RoundBox(P(0, rise + 0.1f, 0), new Vector3(len + 0.06f, 0.2f, 0.34f), 0.09f, 0, 2, turn);
+        }
+
+        /// <summary>A beam of light that gets thinner to the top.</summary>
+        public void Ray(float r, float height)
+        {
+            const int n = 10;
+            for (int i = 0; i < n; i++) { Vector3 D(int k) => new Vector3(Mathf.Cos(k * 6.2832f / n), 0, Mathf.Sin(k * 6.2832f / n)); Face(D(i) * r, Vector3.up * height, D(i + 1) * r); }
         }
 
         public Mesh ToMesh(Mesh m = null)

@@ -18,7 +18,7 @@ Shader "Game5D/Sky"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Air.hlsl"
             CBUFFER_START(UnityPerMaterial) float4 _Top, _Horizon, _Ground, _Sun, _CloudDark, _CloudLit; float _Clouds; CBUFFER_END
-            float _GameTime;
+            float _GameTime, _Night;
             struct V { float4 cs : SV_POSITION; float3 d : TEXCOORD0; };
             V Vert(float4 p : POSITION) { V o; o.cs = TransformObjectToHClip(p.xyz); o.d = p.xyz; return o; }
             float Hash(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
@@ -29,6 +29,11 @@ Shader "Game5D/Sky"
                 float3 d = normalize(i.d); float h = d.y, sd = saturate(dot(d, _SunDir));
                 float3 c = lerp(_Horizon.rgb, _Top.rgb, 1 - pow(1 - saturate(h), 2.6));
                 if (_Air.x > 0) c = AirGlow(d, c); else c += _Sun.rgb * (pow(sd, 6) * 0.10 + pow(sd, 90) * 0.35);
+                [branch] if (_Night > 0.05 && h > 0)
+                {
+                    float3 q = d * 110, id = floor(q), f = frac(q) - 0.5; float r = Hash(id.xy + id.z * 17.31), k = frac(r * 91.7);
+                    c += step(0.972, r) * smoothstep(0.3, 0.05, length(f)) * (0.25 + k) * lerp(float3(0.75, 0.85, 1), float3(1, 0.85, 0.7), frac(k * 7)) * _Night * smoothstep(0, 0.2, h);
+                }
                 if (_Clouds > 0 && h > 0.01)
                 {
                     float2 uv = d.xz / (h + 0.13) * 0.85 + float2(_GameTime * 0.004, 7); float warp = Fbm(uv * 0.7 + 4);
@@ -37,7 +42,7 @@ Shader "Game5D/Sky"
                     float3 cloud = lerp(_CloudDark.rgb, _CloudLit.rgb, lit) * lerp(1, 0.86, smoothstep(0.7, 0.95, n)) + _Sun.rgb * pow(sd, 8) * 0.35;
                     c = lerp(c, cloud, m * 0.94);
                 }
-                c += _Sun.rgb * smoothstep(0.99975, 0.99988, sd) * 14 * step(0, h);
+                c += _Sun.rgb * (_Night > 0.5 ? smoothstep(0.9993, 0.9995, sd) * 1.8 : smoothstep(0.99975, 0.99988, sd) * 14) * step(0, h);
                 c = lerp(c, _Ground.rgb, smoothstep(0.0, -0.12, h));
                 return float4(lerp(c, c * 0.4 + _SkyTint.rgb * 0.6, _SkyTint.a), 1);
             }

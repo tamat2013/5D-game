@@ -5,158 +5,99 @@ using UnityEngine;
 
 namespace Game5D
 {
-    /// <summary>Recording of one visit to a timeline: position as a function of world time.</summary>
-    public class Track
-    {
-        const float Bin = 0.05f;
-        readonly Dictionary<int, Vector3> bins;
-        int start, end;
-
-        public Track(float t, Vector3 p) { bins = new Dictionary<int, Vector3>(); start = end = Idx(t); bins[start] = p; }
-        public Track(Track o) { bins = new Dictionary<int, Vector3>(o.bins); start = o.start; end = o.end; }
-        static int Idx(float t) => Mathf.FloorToInt(t / Bin);
-        public int Length => end - start;
-        public Vector3 Last => bins[end];
-
-        public void Put(float t, Vector3 p)
-        {
-            int b = Idx(t);
-            for (int i = end + 1; i < b; i++) bins[i] = bins[end];
-            for (int i = b + 1; i < start; i++) bins[i] = bins[start];
-            bins[b] = p; start = Math.Min(start, b); end = Math.Max(end, b);
-        }
-        public bool TryAt(float t, out Vector3 p)
-        {
-            int b = Idx(t); p = default;
-            if (b < start) return false;
-            p = b >= end ? bins[end] : Vector3.Lerp(bins[b], bins[b + 1], t / Bin - b);
-            return true;
-        }
-    }
-
     public struct Decision { public int Option; public float T; }
 
     public class Timeline
     {
-        public int Id; public int Parent; public float ForkT;      // Parent 0 = root
+        public int Id, Parent; public float ForkT;      // Parent 0 = root
         public Dictionary<string, Decision> Choices = new Dictionary<string, Decision>();
-        public List<Track> Echoes = new List<Track>();
-        public string Key => string.Join(",", Choices.OrderBy(c => c.Key).Select(c => c.Key + c.Value.Option));
     }
 
-    public struct Box { public BoxDef Def; public Vector3 P, H; public bool On; }
-    public struct MoveInput { public Vector2 Dir; public bool Jump, Phase; public float RotX, RotY; }   // Dir is world (x, z)
-    public enum GameEvent { Jump, Fork, Shift, Rewind, Death, Shard, Win, Ejected, Reach }
+    public struct Box { public BoxDef Def; public Vector3 P, H; }
+    /// <summary>Dir is world (x, z). Face is where the hero looks: it decides which way time runs.</summary>
+    public struct MoveInput { public Vector2 Dir, Face; public bool Jump, Run, Phase; public float Up, Size; public int Turn; }
+    public enum GameEvent { Jump, Fork, Shift, Splash, Shard, Win, Reach, Phase, Press }
 
-    /// <summary>All game rules, without rendering: 3D space, time, timelines and the 4D body.</summary>
-    public class Simulation
+    /// <summary>All game rules, without rendering. The world is a pure function of world time and of the choices made.</summary>
+    public partial class Simulation
     {
-        public const float Speed = 6, JumpSpeed = 8.5f, G = 22, PhaseW = 0.7f, MaxW = 1.4f, MaxEnergy = 1.2f, ReachRange = 3.6f, ReachCost = 0.4f;
-        public const int MaxTimelines = 24, MaxEchoes = 4;
+        public const float Speed = 6, RunSpeed = 10.2f, JumpSpeed = 8.5f, G = 22, PhaseW = 0.7f, MaxW = 1.4f,
+            ReachRange = 2.4f, StepUp = 0.42f, MaxSlope = 1.15f, Wade = 0.4f, TouchRange = 1.4f;
         public static readonly Vector4 Body = new Vector4(0.4f, 0.9f, 0.25f, 0.1f);    // half sizes
         const float Eps = 1e-3f;
 
         public readonly Level Level;
         public Vector3 Pos, Vel;
-        public float T, Rate, Xw, Yw, W, Energy;
-        public TimeLaw Law;
+        public float T, Rate, Xw, W;
         public bool Grounded, Started, Won;
-        public int Deaths;
         public readonly HashSet<int> Shards = new HashSet<int>();
         public readonly List<Timeline> Timelines = new List<Timeline>();
         public Timeline Current;
         public readonly Queue<GameEvent> Events = new Queue<GameEvent>();
 
-        readonly HashSet<string> plates = new HashSet<string>();
-        BoxDef ground; Vector3 lastSafe; Track track; bool exhausted, crushed; int nextId = 1;
+        readonly List<Box> near = new List<Box>();
+        BoxDef floor; Vector3 lastSafe;
 
-        public Simulation(Level level)
-        {
-            Level = level; Pos = lastSafe = level.Spawn; Law = level.Law; Energy = MaxEnergy;
-            Current = Add(new Timeline());
-            track = new Track(0, Pos);
-            UpdatePlates();
-        }
+        public Simulation(Level level) { Level = level; Pos = lastSafe = level.Spawn; Current = Add(new Timeline()); StartVisitor(); }
 
-        public bool Can(Ability a) => (Level.Abilities & a) != 0;
         public bool Phased => W > PhaseW;
-        public bool PlateDown(string id) => plates.Contains(id);
+        public float Hour => Level.Hour(T);
+        public float Water => Level.Water(T);
+        public bool PortalOpen => Shards.Count == Level.Shards.Length;
+        public Vector3 ShardAt(int i) => Level.Shards[i].At(T);
 
         // ---------- body ----------
-        public float Radius => RadiusAt(Xw, Yw);
-        public float Height => HeightAt(Xw, Yw);
-        static float RadiusAt(float xw, float yw) => Math4D.SliceExtent(Body, new Vector4(1, 0, 0, 0), xw, yw);
-        static float HeightAt(float xw, float yw) => 2 * Math4D.SliceExtent(Body, new Vector4(0, 1, 0, 0), xw, yw);
+        public float Radius => RadiusAt(Xw) * Size;
+        float Step1 => StepUp * Mathf.Max(Size, 0.5f);
+        public const float Height = 1.8f;
+        // While turning, the slice is for a moment wider than the body: without the limit a wall beside the hero would stop the turn.
+        static float RadiusAt(float xw) => Mathf.Min(Math4D.SliceExtent(Body, new Vector4(1, 0, 0, 0), 0, 0), Math4D.SliceExtent(Body, new Vector4(1, 0, 0, 0), xw, 0));
 
-        // ---------- world as a function of (time, timeline) ----------
-        public WorldState State(Timeline tl, float t) => new WorldState {
-            T = t, Choice = id => tl.Choices.TryGetValue(id, out var d) ? d.Option : -1, Plate = plates.Contains };
-        public WorldState State() => State(Current, T);
+        // ---------- the world as a function of (time, timeline) ----------
+        public WorldState State() => new WorldState { T = T, Choices = Current.Choices, Flags = Flags };
+        public bool Exists(BoxDef d) => d.When == null || d.When(State());
+        public Vector3 Center(BoxDef d) => d.Move == null ? d.P : d.P + d.Move(T);
 
-        public static Box BoxAt(BoxDef d, WorldState s) => new Box {
-            Def = d, P = d.P + (d.Move != null ? d.Move(s.T) : Vector3.zero), H = d.S / 2, On = d.When == null || d.When(s) };
-        public List<Box> Boxes() { var s = State(); return Level.Boxes.Select(d => BoxAt(d, s)).ToList(); }
-
-        void UpdatePlates()
+        /// <summary>Every box that exists now and is close to p.</summary>
+        public List<Box> Near(Vector3 p, float reach = 3)
         {
-            plates.Clear();
-            foreach (var pl in Level.Plates)
-                if ((!Phased && OnPlate(pl, Pos)) || Current.Echoes.Any(e => e.TryAt(T, out var p) && OnPlate(pl, p))) plates.Add(pl.Id);
+            near.Clear();
+            foreach (var d in Level.Boxes)
+            {
+                if (d.Kind == Kind.Decor) continue;
+                var c = Center(d); var h = d.S / 2;
+                if (Mathf.Abs(c.x - p.x) < h.x + reach && Mathf.Abs(c.z - p.z) < h.z + reach && Exists(d)) near.Add(new Box { Def = d, P = c, H = h });
+            }
+            return near;
         }
-        static bool OnPlate(PlateDef pl, Vector3 b) => Mathf.Abs(b.x - pl.P.x) < 1.2f && Mathf.Abs(b.z - pl.P.z) < 1.2f && Mathf.Abs(b.y - pl.P.y) < 0.6f;
-
-        static bool Overlaps(in Box b, Vector3 p, float r, float h) => b.On &&
+        static bool Overlaps(in Box b, Vector3 p, float r, float h) =>
             Mathf.Abs(p.x - b.P.x) < b.H.x + r - Eps && Mathf.Abs(p.z - b.P.z) < b.H.z + r - Eps &&
             p.y < b.P.y + b.H.y - Eps && p.y + h > b.P.y - b.H.y + Eps;
 
         /// <summary>Outside the w = 0 slice only walls that also extend along W can stop us.</summary>
-        bool Blocks(in Box b) => b.On && b.Def.Kind != Kind.Laser && (!Phased || b.Def.Kind == Kind.Wall4);
-        bool Colliding(Vector3 p, float r, float h, List<Box> boxes)
+        bool Blocks(in Box b) => !Phased || b.Def.Kind == Kind.Wall4;
+        bool Colliding(Vector3 p, float r, List<Box> boxes) => Colliding(p, r, Tall, boxes);
+        bool Colliding(Vector3 p, float r, float tall, List<Box> boxes)
         {
-            foreach (var b in boxes) if (Blocks(b) && Overlaps(b, p, r, h)) return true;
+            foreach (var b in boxes) if (Blocks(b) && Overlaps(b, p, r, tall)) return true;
             return false;
         }
-        bool Colliding(Vector3 p) => Colliding(p, Radius, Height, Boxes());
 
         // ---------- fifth dimension ----------
-        Timeline Add(Timeline tl)
-        {
-            tl.Id = nextId++; Timelines.Add(tl);
-            if (Timelines.Count > MaxTimelines)
-            {
-                var old = Timelines.Where(x => x != Current && x != tl).ToList();
-                var drop = old.FirstOrDefault(x => Timelines.Any(y => y != x && y.Key == x.Key)) ?? old[0];
-                Timelines.Remove(drop);
-                foreach (var x in Timelines) if (x.Parent == drop.Id) x.Parent = drop.Parent;
-            }
-            return tl;
-        }
+        Timeline Add(Timeline tl) { tl.Id = Timelines.Count + 1; Timelines.Add(tl); return tl; }
 
-        List<Track> WithEcho(List<Track> echoes)
-        {
-            bool Holds(Track tr) => Level.Plates.Any(pl => OnPlate(pl, tr.Last));
-            var list = new List<Track>(echoes);
-            if (track.Length > 5 || Holds(track)) list.Add(new Track(track));
-            while (list.Count > MaxEchoes) list.RemoveAt(Math.Max(0, list.FindIndex(e => !Holds(e))));
-            return list;
-        }
-
-        public NodeDef NearNode() => Phased ? null : Level.Nodes.FirstOrDefault(n =>
-            new Vector2(Pos.x - n.P.x, Pos.z - n.P.z).magnitude < 2.5f && Mathf.Abs(Pos.y - n.P.y) < 2);
+        public NodeDef NearNode() => Level.Nodes.FirstOrDefault(n => !Current.Choices.ContainsKey(n.Id) &&
+            new Vector2(Pos.x - n.P.x, Pos.z - n.P.z).magnitude < 3.2f && Mathf.Abs(Pos.y - n.P.y) < 2);
 
         /// <summary>Many worlds: the choice is made here, and every other option happens in its own new timeline.</summary>
         public bool Choose(int option)
         {
             var node = NearNode();
-            if (node == null || Won || Current.Choices.ContainsKey(node.Id) || option < 0 || option >= node.Options.Length) return false;
-            var here = Current; var echoes = WithEcho(here.Echoes);
+            if (node == null || Won || option < 0 || option >= node.Options.Length) return false;
             for (int i = 0; i < node.Options.Length; i++)
-            {
-                if (i == option) continue;
-                var choices = new Dictionary<string, Decision>(here.Choices) { [node.Id] = new Decision { Option = i, T = T } };
-                Add(new Timeline { Parent = here.Id, ForkT = T, Choices = choices, Echoes = new List<Track>(echoes) });
-            }
-            here.Choices[node.Id] = new Decision { Option = option, T = T };
+                if (i != option) Add(new Timeline { Parent = Current.Id, ForkT = T,
+                    Choices = new Dictionary<string, Decision>(Current.Choices) { [node.Id] = new Decision { Option = i, T = T } } });
+            Current.Choices[node.Id] = new Decision { Option = option, T = T };
             AfterJump(); Events.Enqueue(GameEvent.Fork);
             return true;
         }
@@ -164,196 +105,159 @@ namespace Game5D
         /// <summary>Move along the fifth dimension: same place, same time, another timeline.</summary>
         public bool ShiftTo(Timeline target)
         {
-            if (target == null || target == Current || Won || !Can(Ability.Shift)) return false;
-            Current.Echoes = WithEcho(Current.Echoes);
-            Current = target; track = new Track(T, Pos);
-            AfterJump(); Events.Enqueue(GameEvent.Shift);
+            if (target == null || target == Current || Won) return false;
+            Current = target; AfterJump(); Events.Enqueue(GameEvent.Shift);
             return true;
         }
         public bool Cycle() => ShiftTo(Timelines[(Timelines.IndexOf(Current) + 1) % Timelines.Count]);
 
-        /// <summary>Back to t = 0 in a NEW timeline, where the earlier you still walks around as an echo.</summary>
-        public bool Rewind()
-        {
-            if (!Can(Ability.Rewind) || Won) return false;
-            var tl = new Timeline { Parent = Current.Id, Echoes = WithEcho(Current.Echoes) };
-            Current = Add(tl); T = 0; track = new Track(0, Pos);
-            AfterJump(); Events.Enqueue(GameEvent.Rewind);
-            return true;
-        }
+        void AfterJump() { floor = null; Eject(); }
 
-        /// <summary>The nearest shard a 4D arm can take: ordinary walls have no thickness along W, Wall4 does.</summary>
-        public int ReachTarget()
-        {
-            if (!Can(Ability.Reach) || Won || Energy < ReachCost) return -1;
-            int best = -1; float near = ReachRange;
-            for (int i = 0; i < Level.Shards.Length; i++)
-            {
-                float d = Vector3.Distance(Pos, Level.Shards[i]);
-                if (Shards.Contains(i) || d >= near || BehindWall4(Level.Shards[i])) continue;
-                near = d; best = i;
-            }
-            return best;
-        }
-        bool BehindWall4(Vector3 to)
-        {
-            var solid = Boxes().Where(b => b.Def.Kind == Kind.Wall4).ToList();
-            for (float k = 0; k <= 1; k += 0.05f)
-                foreach (var b in solid) if (Overlaps(b, Vector3.Lerp(Pos, to, k) + Vector3.up * 0.5f, 0.05f, 0.1f)) return true;
-            return false;
-        }
-        public bool Reach()
-        {
-            int i = ReachTarget(); if (i < 0) return false;
-            Energy -= ReachCost; Started = true; Shards.Add(i); Events.Enqueue(GameEvent.Reach);
-            return true;
-        }
-
-        void AfterJump() { ground = null; UpdatePlates(); if (Colliding(Pos)) Eject(); }
-
+        /// <summary>Something appeared around us: step out to the nearest free place.</summary>
         void Eject()
         {
-            for (float dy = 0.25f; dy <= 3; dy += 0.25f)
-                if (!Colliding(Pos + Vector3.up * dy)) { Pos += Vector3.up * dy; return; }
-            Pos = Colliding(lastSafe) ? Level.Spawn : lastSafe;
-            Vel = Vector3.zero;
-        }
-
-        void Die()
-        {
-            Deaths++; Pos = lastSafe = Level.Spawn; Vel = Vector3.zero;
-            Xw = Yw = W = T = Rate = 0; Energy = MaxEnergy; exhausted = Started = false;
-            track = new Track(0, Pos); ground = null;
-            UpdatePlates(); Events.Enqueue(GameEvent.Death);
+            var boxes = Near(Pos, 8);
+            if (!Colliding(Pos, Radius, boxes)) return;
+            for (float r = 0.25f; r <= 4; r += 0.25f)
+                for (int k = 0; k < 16; k++)
+                {
+                    float a = k * Mathf.PI / 8; var p = Pos + new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
+                    float g = Level.Ground.At(p.x, p.z);
+                    if (g > Pos.y + 1) continue;
+                    p.y = Mathf.Max(p.y, g);
+                    if (!Colliding(p, Radius, boxes)) { Pos = p; return; }
+                }
+            Pos = lastSafe; Vel = Vector3.zero;
+            if (Colliding(Pos, Radius, Near(Pos))) Pos = Level.Spawn;
         }
 
         // ---------- simulation ----------
-        /// <summary>Time laws: how fast world time runs, given the hero's real velocity in space.</summary>
-        public static float RateOf(TimeLaw law, Vector3 v)
+        /// <summary>The time rule: forward runs time forward, backward runs it back, sideways holds it. Faster is faster.</summary>
+        public static float RateOf(Vector2 v, Vector2 face)
         {
-            switch (law)
-            {
-                case TimeLaw.Axis: return Mathf.Clamp(v.x / Speed, -1, 1);
-                case TimeLaw.Relativity:
-                    float beta = Mathf.Min(0.95f, 0.95f * new Vector2(v.x, v.z).magnitude / Speed);
-                    return Mathf.Sqrt(1 - beta * beta);
-                default: return Mathf.Min(1, v.magnitude / Speed);
-            }
+            float rate = Vector2.Dot(v, face.normalized) * v.magnitude / (Speed * Speed);
+            return Mathf.Abs(rate) < 0.02f ? 0 : rate;
         }
 
         public void Step(float dt, MoveInput input)
         {
             if (Won || dt <= 0) return;
             if (input.Dir != Vector2.zero || input.Jump || input.Phase) Started = true;
-            RotateBody(dt, input);
-            UpdatePhase(dt, input);
+            var boxes = Near(Pos);
+            if (Level.FourD) Visit(dt, input, boxes);
 
-            var dir = Vector2.ClampMagnitude(input.Dir, 1) * (Speed * (Phased ? 0.75f : 1));
-            Vel.x = dir.x; Vel.z = dir.y;
-            if (Phased) Vel.y = 0;                       // no 3D world around us: nothing to fall in
+            var want = Vector2.ClampMagnitude(input.Dir, 1) * (Level.FourD ? Speed * Mathf.Pow(Size, 0.45f) : input.Run ? RunSpeed : Speed);
+            var flat = Vector2.MoveTowards(new Vector2(Vel.x, Vel.z), want, (Grounded || Phased ? 70 : 35) * dt);
+            Vel.x = flat.x; Vel.z = flat.y;
+            bool jumped = false, stood = Grounded;
+            if (Phased) Vel.y = Pos.y > Ceiling ? -2 : Mathf.Clamp(input.Up, -1, 1) * Speed * Mathf.Pow(Size, 0.45f);     // above the drawing there is nothing to fall in
             else
             {
-                if (input.Jump && Grounded) { Vel.y = JumpSpeed; Events.Enqueue(GameEvent.Jump); }
-                Vel.y = Mathf.Max(-30, Vel.y - (Level.Gravity != null ? Level.Gravity(State()) : G) * dt);
+                if (input.Jump && Grounded) { Vel.y = JumpSpeed * Mathf.Sqrt(Size); jumped = true; Events.Enqueue(GameEvent.Jump); }
+                Vel.y = Mathf.Max(-30, Vel.y - G * dt);
             }
 
-            var before = Pos; var boxes = Boxes();
-            ground = null; Grounded = false;
-            MoveAxis(0, Vel.x * dt, boxes); MoveAxis(2, Vel.z * dt, boxes); MoveAxis(1, Vel.y * dt, boxes);
+            var before = Pos;
+            floor = null; Grounded = false;
+            MoveFlat(0, Vel.x * dt, boxes, stood); MoveFlat(2, Vel.z * dt, boxes, stood);
+            MoveUp(Vel.y * dt, boxes);
+            Land(dt, stood && !jumped);
 
-            Rate = Phased || !Started ? 0 : RateOf(Law, Denoise((Pos - before) / dt));
-            float oldT = T;
-            T = Mathf.Max(0, T + Rate * dt);
-            UpdatePlates();
-            if (!Phased) ApplyWorldMotion(oldT);
-            if (crushed) { crushed = false; Die(); return; }
+            var moved = new Vector2(Pos.x - before.x, Pos.z - before.z) / dt;
+            Rate = Level.FourD ? (Started ? 1 : 0) : RateOf(Vector2.ClampMagnitude(moved, RunSpeed), input.Face);
+            float oldT = T; T += Rate * dt;
+            if (!Phased) { if (T != oldT) FollowWorld(oldT); Touch(); if (Level.FourD) PressPlate(); }
 
-            if (Grounded && !Phased) lastSafe = Pos;
-            track.Put(T, Pos);
-            if (Pos.y < -4) { Die(); return; }
-            if (!Phased) Touch();
+            if (Water - Level.Ground.At(Pos.x, Pos.z) > Wade && Pos.y < Water - Wade)
+            { Pos = lastSafe; Vel = Vector3.zero; Grounded = false; Events.Enqueue(GameEvent.Splash); }
         }
 
-        // Float rounding must not make time creep while standing still.
-        static Vector3 Denoise(Vector3 v) => v.magnitude < 0.02f ? Vector3.zero : v;
+        bool TooSteep(float x, float z) => Level.Ground.Slope(x, z).magnitude > MaxSlope;
 
-        void RotateBody(float dt, MoveInput input)
-        {
-            if (!Can(Ability.Rotate)) return;
-            float nx = Mathf.Clamp(Xw + input.RotX * 2.4f * dt, 0, Mathf.PI / 2), ny = Mathf.Clamp(Yw + input.RotY * 2.4f * dt, 0, Mathf.PI / 2);
-            if (nx == Xw && ny == Yw) return;
-            // A narrow gap can stop the body from turning back to its wide shape.
-            if (!Colliding(Pos, RadiusAt(nx, ny), HeightAt(nx, ny), Boxes()) || Colliding(Pos)) { Xw = nx; Yw = ny; }
-        }
-
-        void UpdatePhase(float dt, MoveInput input)
-        {
-            if (input.Phase && Can(Ability.Phase) && Energy > 0 && !exhausted) W = Mathf.Min(MaxW, W + 6 * dt);
-            else if (W > 0)
-            {
-                float next = Mathf.Max(0, W - 6 * dt);
-                bool inside = Phased && next <= PhaseW && Boxes().Any(b => b.Def.Kind != Kind.Laser && Overlaps(b, Pos, Radius, Height));
-                if (!inside) W = next;
-                else if (Energy <= 0) { W = 0; Eject(); Events.Enqueue(GameEvent.Ejected); }
-            }
-            if (Phased)
-            {
-                Energy = Mathf.Max(0, Energy - dt);
-                if (Energy == 0) exhausted = true;
-            }
-            else if (Grounded)
-            {
-                Energy = Mathf.Min(MaxEnergy, Energy + dt * 0.6f);
-                if (Energy > MaxEnergy * 0.5f && !input.Phase) exhausted = false;
-            }
-        }
-
-        void MoveAxis(int axis, float delta, List<Box> boxes)
+        void MoveFlat(int axis, float delta, List<Box> boxes, bool stood)
         {
             if (delta == 0) return;
-            float r = Radius, h = Height;
-            var from = Pos; Pos[axis] += delta;
-            if (axis != 1)
-            {
-                // The hedge around the course: solid at every height and in every W.
-                var edge = Pos; edge[axis] += Mathf.Sign(delta) * r;
-                if (Level.IsLand(edge.x, edge.z) && !Level.IsLand(from.x, from.z)) Pos = from;
-            }
+            var from = Pos; Pos[axis] += delta; float r = Radius;
+            float g = Level.Ground.At(Pos.x, Pos.z);
+            if (new Vector2(Pos.x, Pos.z).magnitude > Level.Radius || (g > Pos.y + Eps && TooSteep(Pos.x, Pos.z) && g > Level.Ground.At(from.x, from.z)))
+            { Pos = from; Vel[axis] = 0; return; }
             foreach (var b in boxes)
             {
-                if (!Blocks(b) || !Overlaps(b, Pos, r, h)) continue;
-                if (axis != 1) { Pos[axis] = b.P[axis] - Mathf.Sign(delta) * (b.H[axis] + r); continue; }
-                if (delta < 0) { Pos.y = b.P.y + b.H.y; Grounded = true; ground = b.Def; }
-                else Pos.y = b.P.y - b.H.y - h;
+                if (!Blocks(b) || !Overlaps(b, Pos, r, Tall)) continue;
+                float top = b.P.y + b.H.y; var up = new Vector3(Pos.x, top, Pos.z);
+                if (stood && !Phased && top - Pos.y <= Step1 && !Colliding(up, r, boxes)) { Pos = up; continue; }
+                Pos[axis] = b.P[axis] - Mathf.Sign(delta) * (b.H[axis] + r); Vel[axis] = 0;
+            }
+        }
+
+        void MoveUp(float delta, List<Box> boxes)
+        {
+            if (delta == 0) return;
+            Pos.y += delta;
+            foreach (var b in boxes)
+            {
+                if (!Blocks(b) || !Overlaps(b, Pos, Radius, Tall)) continue;
+                if (delta < 0) { Pos.y = b.P.y + b.H.y; Grounded = true; floor = b.Def; }
+                else Pos.y = b.P.y - b.H.y - Tall;
                 Vel.y = 0;
             }
         }
 
-        void ApplyWorldMotion(float oldT)
+        void Land(float dt, bool stick)
         {
-            if (ground?.Move != null) Pos += ground.Move(T) - ground.Move(oldT);
-            var boxes = Boxes(); float r = Radius, h = Height;
+            float g = Level.Ground.At(Pos.x, Pos.z);
+            if (Phased) { Pos.y = Mathf.Max(Pos.y, g); return; }
+            if (floor != null && Pos.y > g) return;
+            if (Pos.y > g + (stick ? 0.35f : 0)) return;
+            bool steep = TooSteep(Pos.x, Pos.z);
+            if (Pos.y > g && steep) return;
+            Pos.y = g; Vel.y = Mathf.Max(Vel.y, 0);
+            if (steep)
+            {
+                var down = -Level.Ground.Slope(Pos.x, Pos.z).normalized * (7 * dt); var p = Pos + new Vector3(down.x, 0, down.y);
+                if (!Colliding(p, Radius, Near(Pos))) { p.y = Level.Ground.At(p.x, p.z); Pos = p; }
+                return;
+            }
+            Grounded = true;
+            if (g > Level.HighWater + 0.1f) lastSafe = Pos;
+        }
+
+        /// <summary>World time moved: things that move carry the hero or push them aside.</summary>
+        void FollowWorld(float oldT)
+        {
+            if (floor?.Move != null) Pos += floor.Move(T) - floor.Move(oldT);
+            var boxes = Near(Pos); float r = Radius;
             foreach (var b in boxes)
             {
-                if (!Blocks(b) || !Overlaps(b, Pos, r, h)) continue;
+                if (b.Def.Move == null || !Overlaps(b, Pos, r, Tall)) continue;
                 int axis = 0; float best = float.MaxValue;
                 for (int i = 0; i < 3; i++)
                 {
-                    float lo = b.P[i] - b.H[i] - (i == 1 ? h : r) - Pos[i], hi = b.P[i] + b.H[i] + (i == 1 ? 0 : r) - Pos[i];
+                    float lo = b.P[i] - b.H[i] - (i == 1 ? Tall : r) - Pos[i], hi = b.P[i] + b.H[i] + (i == 1 ? 0 : r) - Pos[i];
                     if (Mathf.Abs(lo) < Mathf.Abs(best)) { best = lo; axis = i; }
                     if (Mathf.Abs(hi) < Mathf.Abs(best)) { best = hi; axis = i; }
                 }
                 Pos[axis] += best;
             }
-            crushed = Colliding(Pos, r, h, boxes);
+            Pos.y = Mathf.Max(Pos.y, Level.Ground.At(Pos.x, Pos.z));
+            Eject();
         }
 
         void Touch()
         {
-            foreach (var b in Boxes()) if (b.Def.Kind == Kind.Laser && Overlaps(b, Pos, Radius, Height)) { Die(); return; }
             for (int i = 0; i < Level.Shards.Length; i++)
-                if (Vector3.Distance(Pos, Level.Shards[i]) < 1.3f && Shards.Add(i)) Events.Enqueue(GameEvent.Shard);
-            if (Shards.Count == Level.Shards.Length && Vector3.Distance(Pos, Level.Portal) < 1.3f) { Won = true; Events.Enqueue(GameEvent.Win); }
+            {
+                if (Shards.Contains(i) || Vector3.Distance(Pos + Vector3.up * (0.39f * Tall), ShardAt(i)) > TouchRange * Mathf.Max(1, Size * 0.8f) || Closed(ShardAt(i))) continue;
+                Shards.Add(i); Events.Enqueue(GameEvent.Shard);
+            }
+            if (PortalOpen && Vector3.Distance(Pos, Level.Portal) < 1.5f) { Won = true; Events.Enqueue(GameEvent.Win); }
+        }
+        /// <summary>A crystal inside a closed box, or on the other side of a wall, cannot be touched.</summary>
+        bool Closed(Vector3 p)
+        {
+            var from = Pos + Vector3.up * (0.39f * Tall);
+            foreach (var b in Near(Pos, 5)) for (float k = 0.1f; k <= 1; k += 0.1f) if (Overlaps(b, Vector3.Lerp(from, p, k), 0, 0.01f)) return true;
+            return false;
         }
     }
 }

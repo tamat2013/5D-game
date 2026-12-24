@@ -26,6 +26,7 @@ Shader "Game5D/World"
         _Blade("Grass blade gradient", Float) = 0
         _Reach("Distance where grass shrinks to nothing", Float) = 0
         _Fine("Fine detail up close", Float) = 0
+        _Through("Seen through from outside our space", Float) = 0
         [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull", Float) = 2
     }
     SubShader
@@ -38,10 +39,10 @@ Shader "Game5D/World"
         #include "Air.hlsl"
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseColor, _BaseMap_ST, _EmissionColor, _Scale, _SandColor, _RockColor;
-            float _Smoothness, _Metallic, _Bump, _Rim, _Local, _Land, _UseUV, _Cutoff, _Wind, _Trans, _Blade, _Cull, _Reach, _Fine;
+            float _Smoothness, _Metallic, _Bump, _Rim, _Local, _Land, _UseUV, _Cutoff, _Wind, _Trans, _Blade, _Cull, _Reach, _Fine, _Through;
         CBUFFER_END
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap); TEXTURE2D(_NormalMap); TEXTURE2D(_SandMap); TEXTURE2D(_RockMap);
-        float _GameTime;
+        float _GameTime, _Shore, _Tide, _Phase, _Veil;
 
         struct A { float4 p : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
         struct V { float4 cs : SV_POSITION; float3 ws : TEXCOORD0; float3 n : TEXCOORD1; float3 tp : TEXCOORD2; float3 tn : TEXCOORD3; float3 uvh : TEXCOORD4; float fog : TEXCOORD5; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -87,6 +88,16 @@ Shader "Game5D/World"
             return normalize(b);
         }
 
+        /// Leaves only a part of the pixels while the visitor from 4D is outside our space, more of them at the edges.
+        void SeeThrough(V i)
+        {
+            float grain = frac(52.9829189 * frac(dot(floor(i.cs.xy), float2(0.06711056, 0.00583715)))) * 0.999;
+            if (_Veil > 0 && _Trans > 0 && _Blade <= 0) clip((distance(i.ws, _WorldSpaceCameraPos) - _Veil) / 1.5 - grain);
+            if (_Through * _Phase <= 0) return;
+            float edge = 1 - abs(dot(normalize(i.n), GetWorldSpaceNormalizeViewDir(i.ws)));
+            clip(lerp(1, 0.16 + 0.6 * edge * edge, _Phase) - grain);
+        }
+
         float4 Colour(V i, out float3 normal)
         {
             normal = normalize(i.n);
@@ -108,9 +119,11 @@ Shader "Game5D/World"
                 c = lerp(c, far, 0.45); c.rgb *= lerp(1, lerp(0.72, 1.25, big), _Land);
                 c.rgb = lerp(c.rgb, c.rgb * float3(1.35, 1.12, 0.7), smoothstep(0.55, 0.85, big) * 0.6 * _Land);
                 float4 rock = Tri(TEXTURE2D_ARGS(_RockMap, sampler_BaseMap), i.ws * 0.16, w) * float4(_RockColor.rgb, 1), sand = Tri(TEXTURE2D_ARGS(_SandMap, sampler_BaseMap), i.ws * 0.4, w) * float4(_SandColor.rgb, 1);
-                c = lerp(c, rock, smoothstep(0.86, 0.76, normalize(i.n).y + (small - 0.5) * 0.1) * step(1, i.ws.y));
-                float shore = smoothstep(-0.05, -0.35, i.ws.y + (small - 0.5) * 0.25); c = lerp(c, sand, shore);
-                float wet = smoothstep(-0.45, -0.8, i.ws.y); c.rgb *= lerp(1, 0.55, wet); c.a = max(c.a, wet);
+                float band = Noise(float2(i.ws.y * 0.6 + big * 4, i.ws.y * 0.13)); rock.rgb *= lerp(0.7, 1.12, band) * lerp(0.85, 1.1, Noise(i.ws.xz * 0.19 + i.ws.y * 0.1));
+                c = lerp(c, rock, smoothstep(0.86, 0.76, normalize(i.n).y + (small - 0.5) * 0.1) * smoothstep(0.1, 0.6, i.ws.y));
+                float4 earth = sand * lerp(float4(0.62, 0.5, 0.38, 1), float4(0.82, 0.7, 0.56, 1), small); c = lerp(c, earth, smoothstep(0.35, 0.65, i.uvh.x + (small - 0.5) * 0.5));
+                float shore = smoothstep(_Shore + 0.36, _Shore + 0.12, i.ws.y + (small - 0.5) * 0.2); c = lerp(c, sand, shore);
+                float wet = smoothstep(_Tide + 0.3, _Tide + 0.03, i.ws.y); c.rgb *= lerp(1, 0.55, wet); c.a = max(c.a, wet);
             }
             return c;
         }
@@ -131,7 +144,7 @@ Shader "Game5D/World"
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             float4 Frag(V i) : SV_Target
             {
-                UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_INSTANCE_ID(i); SeeThrough(i);
                 float3 n; float4 c = Colour(i, n); n = normalize(n);
                 InputData d = (InputData)0; d.positionWS = i.ws; d.positionCS = i.cs; d.normalWS = n; d.viewDirectionWS = GetWorldSpaceNormalizeViewDir(i.ws);
                 d.shadowCoord = TransformWorldToShadowCoord(i.ws); d.fogCoord = i.fog; d.bakedGI = SampleSH(n); d.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.cs); d.shadowMask = 1;
@@ -169,7 +182,7 @@ Shader "Game5D/World"
             #pragma vertex Vert
             #pragma fragment FragD
             #pragma multi_compile_instancing
-            float4 FragD(V i) : SV_Target { if (_UseUV > 0.5) clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uvh.xy).a - _Cutoff); return i.cs.z; }
+            float4 FragD(V i) : SV_Target { SeeThrough(i); if (_UseUV > 0.5) clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uvh.xy).a - _Cutoff); return i.cs.z; }
             ENDHLSL
         }
         Pass
@@ -180,7 +193,7 @@ Shader "Game5D/World"
             #pragma vertex Vert
             #pragma fragment FragN
             #pragma multi_compile_instancing
-            float4 FragN(V i) : SV_Target { if (_UseUV > 0.5) clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uvh.xy).a - _Cutoff); return float4(NormalizeNormalPerPixel(i.n), 0); }
+            float4 FragN(V i) : SV_Target { SeeThrough(i); if (_UseUV > 0.5) clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uvh.xy).a - _Cutoff); return float4(NormalizeNormalPerPixel(i.n), 0); }
             ENDHLSL
         }
     }
