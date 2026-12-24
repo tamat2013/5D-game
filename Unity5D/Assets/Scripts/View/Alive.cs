@@ -37,7 +37,7 @@ namespace Game5D.View
         {
             foreach (var d in sim.Level.Beasts ?? new BeastDef[0])
             {
-                var t = Prop(d.Model, neon, AgeRoot(d.Eras)); t.localScale = Vector3.one * d.Size;
+                var t = Prop(d.Model, neon, AgeRoot(d.Eras)); t.localScale = Vector3.one * d.Size; if (d.Model == "Person") Dress(t, beasts.Count % 2 == 0, new Dice(beasts.Count * 77 + 5));
                 var limbs = t.GetComponentsInChildren<Transform>().Where(p => p.name.StartsWith("Leg") || p.name.StartsWith("Wing") || p.name.StartsWith("Arm"))
                     .Select(p => (p, p.rotation, p.name.Contains("A") && !p.name.StartsWith("Arm") || p.name.EndsWith("ArmB") ? 1f : -1f, p.name.StartsWith("Wing"))).ToArray();
                 beasts.Add(new Beast { Def = d, Tr = t, Limbs = limbs });

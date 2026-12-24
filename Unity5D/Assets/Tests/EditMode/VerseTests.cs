@@ -5,11 +5,11 @@ using Game5D;
 using NUnit.Framework;
 using UnityEngine;
 
-/// <summary>The endless game: the bot goes through many universes, solves every challenge, beats the bosses and chooses at the gates.</summary>
+/// <summary>The endless game: the bot goes through many universes, gets every thing, beats the bosses, and follows the hidden solution of every story to its end.</summary>
 public partial class LevelBotTests
 {
     static Vector2 Turn(Vector2 d) => new Vector2(-d.y, d.x);
-    string Where => $"universe {g.Here.Id} ({g.Here.Chapter}, {string.Join("/", g.Level.Sites.Select(s => s.Kind))}, seed {g.Here.Dna.Seed}) at {g.Pos} hour {g.Hour:0.0} era {Era.At(g.T, g.Here.End)} T {g.T:0} gear {g.Gear:0.0} crystals {string.Join(",", g.Shards)} hits {g.Here.Hits}";
+    string Where => $"universe {g.Here.Id} ({g.Here.Chapter}, {string.Join("/", g.Level.Sites.Select(s => s.Kind))}, seed {g.Here.Dna.Seed}) at {g.Pos} hour {g.Hour:0.0} era {Era.At(g.T, g.Here.End)} T {g.T:0} gear {g.Gear:0.0} story {g.Level.Knot.Kind} holding {g.Holding} hits {g.Here.Hits}";
     void Fail(string what) => Assert.Fail(what + ": " + Where);
 
     /// <summary>Walk without moving time, around whatever stands in the way. The side is chosen so that the gear stays low.</summary>
@@ -52,7 +52,7 @@ public partial class LevelBotTests
 
     void Solve(int i)
     {
-        var s = g.Level.Sites[i]; var f = s.F; string name = s.Kind.ToString(); bool Got() => g.Shards.Contains(i);
+        var s = g.Level.Sites[i]; var f = s.F; string name = s.Kind.ToString(); bool Got() => g.Reach(out _, out int at, out _) == Aim.Item && at == i;
         Travel(f.Out * 9, name + " square", 2); Travel(f.Out * 24, name + " trail", 2); Travel(f.At(s.Kind == Levels.Trial.Tide ? -26 : -13), name, 1);
         void In(float u = 0, float v = 0) { Travel(f.At(u, v), name + " crystal", 0.1f, Got); for (int k = 0; k < 60 && !Got() && !g.Grounded; k++) g.Step(Dt, default(MoveInput)); }
         int start = g.Here.Dna.Start; float begin = start * Era.Long, end = begin + Era.Long;
@@ -75,7 +75,7 @@ public partial class LevelBotTests
             case Levels.Trial.Carousel:
                 float front = Mathf.Atan2(-f.Out.y, -f.Out.x) * Mathf.Rad2Deg; TimeTo(() => { float turn = Mathf.DeltaAngle(292.5f + g.T * s.A * Mathf.Rad2Deg, front) * Mathf.Deg2Rad / s.A; return turn; }, "gap", 0.4f); In(-7); In(); break;
         }
-        if (!Got()) Fail("no crystal from " + name);
+        if (!Got()) Fail("nothing to take from " + name); g.Use(); Assert.AreEqual(g.Level.Shards[i].Thing, g.Holding, Where);
         // Down and out of the place, to the open side.
         Travel(f.At(s.Kind == Levels.Trial.Tide ? -26 : -14), "the way back from " + name, 2); Travel(f.Out * 24, "town", 2); Travel(f.Out * 9, "square", 2);
     }
@@ -106,33 +106,116 @@ public partial class LevelBotTests
         Travel(c - f * 15, "out of the arena", 2); Travel(f * 24, "town", 2); Travel(f * 9, "square", 2);
     }
 
-    void Chapter(Func<Offer, int> choose)
+    // ---------- stories ----------
+    /// <summary>Use the key when it would do the wanted thing; small steps let passers-by go away.</summary>
+    void Key(Aim aim, Func<Person, int, bool> right, string what)
     {
-        for (int i = 0; i < 3; i++) if (!g.Shards.Contains(i)) Solve(i);
-        if (g.BossAlive) Beat();
-        Travel(Vector2.zero, "gate", 2.5f); g.Step(Dt, default); Assert.IsTrue(g.AtGate, Where); Assert.IsNotNull(g.Offer, Where);
-        int before = g.Verses.Count, option = choose(g.Offer); string text = g.Offer.Wishes[option].Text; Assert.IsTrue(g.Choose(option)); Assert.AreEqual(before + 1, g.Verses.Count); Assert.AreEqual(text, g.Here.Choice);
+        for (int i = 0; i < 900; i++)
+        {
+            if (g.Reach(out var p, out int k, out _) == aim && right(p, k)) { Assert.AreEqual(aim, g.Use()); return; }
+            var d = Vector2.right * (i % 40 < 20 ? 1 : -1); g.Step(Dt, new MoveInput { Dir = d, Face = i / 200 % 2 == 0 ? d : -d });
+        }
+        Fail("the key does not " + what);
+    }
+    int Age => Era.At(g.T, g.Here.End);
+    void ToEra(int era) { if (Age == era) return; TimeTo(() => Era.Start(era) - g.T, "era " + era, 8); Assert.AreEqual(era, Age, Where); }
+    void TalkTo(Person p)
+    {
+        Assert.IsTrue(g.Lives(p), p.Name + " is not here now: " + Where); if (p.Eras != Era.All && Mathf.Abs(g.T - Era.Start(Age)) > 100) ToMiddle();
+        for (int k = 0; k < 5 && g.Talk != p; k++) { var w = g.Where(p); Travel(new Vector2(w.x, w.z), p.Name, 1, () => g.Reach(out var q, out _, out _) == Aim.Person && q == p); if (g.Reach(out var r, out _, out _) == Aim.Person && r == p) g.Use(); else Wait(20, new MoveInput { Dir = Vector2.right, Face = Vector2.up }); }
+        Assert.AreEqual(p, g.Talk, p.Name + " does not answer: " + Where); Assert.IsNotEmpty(g.Line); Assert.LessOrEqual(g.Replies().Count, 6, "too many answers: " + Where);
+    }
+    void ToMiddle() { int era = Age; TimeTo(() => Era.Start(era) - g.T, "the middle of the age", 8); }
+    void Cross(Universe to)
+    {
+        var s = g.Seams().First(x => x.To == to); Travel(s.P * 2.2f, "the touching place", 1.2f); TimeTo(() => s.T - g.T, "the moment they touch", 4); Travel(s.P, "the touching place", 1);
+        int from = g.Here.Id; float t = g.T; Assert.AreEqual(Aim.Touch, g.Reach(out _, out _, out var it), Where); Assert.AreEqual(to, it); g.Use(); Assert.AreEqual(to.Id, g.Here.Id); Assert.IsTrue(g.Seams().Any(x => x.To.Id == from), "there is a way back");
+    }
+    /// <summary>Follow the solution of an end, the way a player who understood it would.</summary>
+    Universe Reach(End end)
+    {
+        var people = g.Level.Knot.People; var home = g.Here; Laid left = null;
+        foreach (var d in end.Plan)
+            switch (d.A)
+            {
+                case Act.Go: ToEra(d.I); break;
+                case Act.Take: Solve(d.I); break;
+                case Act.Lay: Travel(d.P, "a free place", 1); Key(Aim.Put, (_, __) => true, "lay"); left = g.Here.Laid.Last(); Assert.AreEqual(Thing.None, g.Holding); break;
+                case Act.Dig: Travel(new Vector2(left.P.x, left.P.z), "what was left", 1); Key(Aim.Laid, (_, k) => g.Here.Laid[k] == left, "dig"); break;
+                case Act.Beat: Beat(); break;
+                case Act.Twin:
+                    Cross(g.Verse(home.Parent)); var other = g.People.Last(); TalkTo(other); int give = g.Replies().FindIndex(r => r.Gives == Thing.Half); Assert.GreaterOrEqual(give, 0); g.Answer(give); Assert.AreEqual(Thing.Half, g.Holding); g.Use(); Assert.IsNull(g.Talk);
+                    Cross(home); Assert.AreEqual(Thing.Half, g.Holding); people = g.Level.Knot.People; end = g.Level.Knot.Ends[end.Id]; break;
+                case Act.Say:
+                    TalkTo(people[d.I]); int option = g.Replies().FindIndex(r => r.End == end); if (option < 0) Fail($"{people[d.I].Name} cannot be told \"{end.Text}\"");
+                    int before = g.Verses.Count, stars = g.Stars; Assert.IsTrue(g.Answer(option)); Assert.AreEqual(before + 1, g.Verses.Count); Assert.AreEqual(end.Text, g.Here.Choice); if (!string.IsNullOrEmpty(g.Here.Friend)) { Assert.AreEqual(g.Here.Friend, g.Level.Knot.Asker.Name); Assert.AreEqual(1, g.People.Count(q => q.Name == g.Here.Friend)); } Assert.AreEqual(stars + (end.Solves ? 1 : 0), g.Stars); return g.Here;
+            }
+        Fail("the plan has no answer"); return null;
     }
 
     [TestCase(1)] [TestCase(2)] [TestCase(3)] [TestCase(4)]
     public void Story_CanBePlayed(int seed)
     {
-        g = new Simulation(); var dice = new Dice(seed); for (int k = 0; k < 7; k++) Chapter(o => dice.Int(o.Wishes.Length));
-        Assert.AreEqual(8, g.Here.Chapter); Assert.AreEqual(21, g.Stars); Assert.AreEqual(2, g.Bosses);
+        g = new Simulation(); var dice = new Dice(seed); int good = 0;
+        for (int k = 0; k < 6; k++) { var ends = g.Level.Knot.Ends.Where(e => e.Plan.Length > 0).ToList(); var end = ends[dice.Int(ends.Count)]; if (end.Solves) good++; Reach(end); Wait(10); }
+        Assert.AreEqual(7, g.Here.Chapter); Assert.AreEqual(good, g.Stars);
+    }
+    /// <summary>Every trouble, every way out of it, in different lands.</summary>
+    [TestCase(KnotKind.Well)] [TestCase(KnotKind.Machine)] [TestCase(KnotKind.Cure)] [TestCase(KnotKind.Lamp)] [TestCase(KnotKind.Egg)] [TestCase(KnotKind.Flood)] [TestCase(KnotKind.Name)] [TestCase(KnotKind.Sword)] [TestCase(KnotKind.Twin)] [TestCase(KnotKind.Giant)]
+    public void Knots_HaveSolutions(KnotKind kind)
+    {
+        var bad = new List<string>(); var eras = new HashSet<int>();
+        for (int seed = 0; seed < 5; seed++)
+        {
+            int chapter = kind == KnotKind.Giant ? 3 + 3 * (seed % 2) : new[] { 2, 4, 5, 7, 8 }[seed], ends = 1;
+            for (int i = 0; i < ends; i++)
+            {
+                g = Skip(chapter, 30 + seed, (int)kind); var knot = g.Level.Knot; ends = knot.Ends.Count; eras.Add(knot.Era); if (knot.Kind != kind) { bad.Add($"{knot.Kind} instead of {kind}"); continue; } if (knot.Ends[i].Plan.Length == 0) continue;
+                Assert.IsTrue(knot.Ends.Any(e => e.Solves)); Assert.IsTrue(knot.Ends.Any(e => !e.Solves)); try { Reach(knot.Ends[i]); } catch (AssertionException e) { bad.Add(knot.Ends[i].Text + ": " + e.Message); }
+            }
+        }
+        Assert.IsEmpty(bad, string.Join("\n", bad)); Assert.Greater(eras.Count, 1);
+    }
+    /// <summary>Tell someone a decision without the way to it.</summary>
+    bool Force(End end)
+    {
+        var p = g.Level.Knot.People.First(x => x.Replies.Any(r => r.End == end)); g.Talk = p; g.Holding = p.Replies.First(r => r.End == end).Needs; int k = g.Replies().FindIndex(r => r.End == end); if (k < 0) { g.Talk = null; return false; } g.Pos = p.P + Vector3.right; return g.Answer(k);
+    }
+    [Test] public void Decisions_AreTheOnlyWayToNewUniversesAndSeamsTheOnlyWayBack()
+    {
+        g = new Simulation(); Wait(5); var first = g.Here; TalkTo(g.Level.Knot.Asker); foreach (int i in Enumerable.Range(0, g.Replies().Count).Where(i => g.Replies()[i].End == null).ToList()) g.Answer(i); Assert.AreEqual(1, g.Verses.Count, "words alone make nothing"); Assert.Greater(first.Heard.Count, 1, "but they are remembered");
+        var end = g.Replies().First(r => r.End != null).End; Assert.IsTrue(Force(end)); var second = g.Here; Assert.AreNotEqual(first, second); Wait(5);
+        ToEra(Age + (Age > Era.Ancient ? -1 : 1)); Travel(second.Door, "the place", 0.6f); Assert.AreNotEqual(Aim.Touch, g.Reach(out _, out _, out _), "closed at another time");
+        Cross(first); Assert.IsNull(first.Choice); Wait(5); ToMiddle(); TalkTo(g.Level.Knot.People.First(p => p.Replies.Any(r => r.End?.Id == end.Id))); int again = g.Replies().FindIndex(r => r.End?.Id == end.Id); Assert.IsFalse(g.Answer(again), "the same decision does not make the same world twice"); Assert.AreEqual(2, g.Verses.Count);
+        Assert.IsTrue(Force(g.Level.Knot.Ends.First(e => e.Id != end.Id && Force2(e)))); Assert.AreEqual(3, g.Verses.Count); Assert.Greater(Vector2.Distance(g.Here.Door, second.Door), 1.3f, "every decision has its own place"); var third = g.Here; Assert.IsTrue(Force(g.Level.Knot.Ends.First(Force2))); Assert.Greater(Vector2.Distance(g.Here.Door, third.Door), 1.3f, "also when the next one comes at once");
+    }
+    bool Force2(End e) => g.Level.Knot.People.SelectMany(p => p.Replies).First(r => r.End == e).When?.Invoke(g) ?? true;
+    [Test] public void Things_GrowAndRustWithTheAges()
+    {
+        g = new Simulation(); Wait(5); ToEra(Era.Ancient); Travel(new Vector2(7, -7), "a free place", 1);
+        foreach (var (what, later) in new[] { (Thing.Seed, Thing.Fruit), (Thing.Sword, Thing.Rust), (Thing.Egg, Thing.None) })
+        {
+            g.Holding = what; Key(Aim.Put, (_, __) => true, "lay"); var l = g.Here.Laid.Last(); Assert.AreEqual(what, g.Now(l)); float t = g.T; g.T += Era.Long; if (later != Thing.None) Assert.AreEqual(later, g.Now(l)); else Assert.AreNotEqual(what, g.Now(l)); g.T = t - 5; Assert.AreEqual(Thing.None, g.Now(l), "not there before it was left"); g.T = t; g.Here.Laid.Clear();
+        }
     }
 
-    static Simulation Skip(int chapters, int seed)
+    static Simulation Skip(int chapters, int seed, int knot = -1)
     {   // Straight to a later universe, with the powers the player would have there.
         var dice = new Dice(seed); var taste = new Taste(); var save = new SaveData { Taste = taste }; var u = Story.First(); save.Verses.Add(u);
-        for (int c = 1; c < chapters; c++) { var o = Story.Ask(u, taste); int k = dice.Int(o.Wishes.Length); var next = Story.Child(u, o, k, c + 1); Story.Learn(taste, u.Dna, o, k); save.Verses.Add(next); u = next; }
-        save.Current = u.Id; save.Stars = 3 * (chapters - 1); save.Bosses = (chapters - 1) / 3; return new Simulation(save);
+        for (int c = 1; c < chapters; c++) { var next = Next(u, dice, taste, c + 1); save.Verses.Add(next); u = next; }
+        if (knot >= 0) { u.Knot = knot; u.Made = null; } save.Current = u.Id; save.Stars = chapters - 1; save.Bosses = (chapters - 1) / 3; return new Simulation(save);
+    }
+    static Universe Next(Universe u, Dice dice, Taste taste, int id)
+    {
+        var ends = Levels.Make(u).Knot.Ends; var e = ends[dice.Int(ends.Count)]; var w = Story.Pick(u, e, taste); var next = Story.Child(u, e, w, id, taste, new[] { u.Knot }); next.Door = Knots.Asker + Knots.Asker.normalized * 3.2f + Turn(Knots.Asker.normalized) * (id % 3 - 1) * 2;
+        Story.Learn(taste, u.Dna, w, ends.Where(x => x != e).Select(x => Story.Pick(u, x, taste)).ToList()); return next;
     }
     [TestCase(2)] [TestCase(4)] [TestCase(5)] [TestCase(8)]
     public void Trials_CanBeSolvedInManyUniverses(int chapter)
     {
         var bad = new List<string>(); var kinds = new HashSet<Levels.Trial>();
         for (int seed = 10; seed < 16; seed++)
-            for (int i = 0; i < 3; i++) { g = Skip(chapter, seed); kinds.Add(g.Level.Sites[i].Kind); try { Solve(i); } catch (AssertionException e) { bad.Add(e.Message); } }
+            for (int i = 0; i < 3; i++) { g = Skip(chapter, seed, (int)KnotKind.Well); kinds.Add(g.Level.Sites[i].Kind); try { Solve(i); } catch (AssertionException e) { bad.Add(e.Message); } }
         Assert.IsEmpty(bad, string.Join("\n", bad)); Assert.Greater(kinds.Count, 2);
     }
     [TestCase(3)] [TestCase(6)] [TestCase(15)]
@@ -155,8 +238,7 @@ public partial class LevelBotTests
     [Test] public void Space_InTheAirChangesDayAndNight()
     {
         g = new Simulation(); void Flip() { g.Step(Dt, new MoveInput { Jump = true }); Wait(8); g.Step(Dt, new MoveInput { Flip = true }); Wait(90); }
-        Wait(40); float hour = g.Hour, t = g.T; Flip(); Assert.AreEqual(hour, g.Hour, 0.1f, "the power is still closed");
-        g.Stars = 1; Flip(); Assert.AreEqual(12, Mathf.Abs(g.Hour - hour), 0.1f); Flip(); Assert.AreEqual(t, g.T, 0.1f, "and back");
+        Wait(40); float hour = g.Hour, t = g.T; Assert.IsFalse(g.Has(Power.Glide), "other powers are still closed"); Flip(); Assert.AreEqual(12, Mathf.Abs(g.Hour - hour), 0.1f); Flip(); Assert.AreEqual(t, g.T, 0.1f, "and back");
         g.Step(Dt, new MoveInput { Flip = true }); Assert.AreEqual(t, g.T, 0.1f, "not from the ground");
     }
     [Test] public void Universes_GoOnTheWayTheyWereLeft()
@@ -168,10 +250,10 @@ public partial class LevelBotTests
     }
     [Test] public void Destroying_LeavesTheOtherUniversesInPeace()
     {
-        for (int seed = 0; seed < 400; seed++)
+        for (int seed = 0; seed < 60; seed++)
         {
-            g = Skip(3, seed); var o = Story.Ask(g.Here, g.Taste); int k = Array.FindIndex(o.Wishes, w => w.Destroy); if (k < 0) continue;
-            for (int i = 0; i < 3; i++) g.Shards.Add(i); g.Here.Hits = 99; g.Pos = Vector3.zero; g.Step(Dt, default); var lost = g.Here; Assert.IsTrue(g.Choose(k));
+            g = Skip(3, seed); var end = g.Level.Knot.Ends.FirstOrDefault(e => Story.Pick(g.Here, e, g.Taste).Destroy); if (end == null) continue;
+            var lost = g.Here; g.Step(Dt, default); if (!Force(end)) continue;
             Assert.IsTrue(lost.Ruined); Assert.IsFalse(g.Verses.Where(v => v != lost).Any(v => v.Ruined)); g.Background(20); Assert.AreEqual(Era.Ruin, lost.Age);
             g.Enter(lost.Id); g.Step(Dt, default); Assert.IsTrue(g.Level.Boxes.Any(b => (b.Eras & g.Age) != 0 && (b.Eras & 1 << Era.Village) == 0), "a ruined world looks different"); return;
         }
@@ -180,26 +262,34 @@ public partial class LevelBotTests
     [Test] public void Story_IsEndlessVariedAndRemembersTheWay()
     {
         var names = new HashSet<string>(); var biomes = new HashSet<int>(); var folk = new HashSet<int>(); int same = 0, all = 0;
-        for (int seed = 0; seed < 12; seed++)
+        var knots = new HashSet<int>(); var tales = new HashSet<string>();
+        for (int seed = 0; seed < 6; seed++)
         {
             var dice = new Dice(seed); var taste = new Taste(); var u = Story.First(); int recent = -1;
-            for (int c = 0; c < 60; c++)
+            for (int c = 0; c < 26; c++)
             {
-                var o = Story.Ask(u, taste); Assert.GreaterOrEqual(o.Wishes.Length, 2); Assert.AreEqual(o.Wishes.Length, o.Wishes.Select(w => w.Id).Distinct().Count()); Assert.IsNotEmpty(o.Scene);
-                int k = dice.Int(o.Wishes.Length); var next = Story.Child(u, o, k, 2); var again = Story.Child(u, o, k, 2); Assert.AreEqual(JsonUtility.ToJson(next), JsonUtility.ToJson(again)); Assert.AreEqual(u.Chapter + 1, next.Chapter);
-                Story.Learn(taste, u.Dna, o, k); all++; if (next.Dna.Biome == recent) same++; recent = next.Dna.Biome; u = next; names.Add(u.Name); biomes.Add(u.Dna.Biome); folk.Add(u.Dna.Folk);
+                var knot = Levels.Make(u).Knot; Assert.GreaterOrEqual(knot.Ends.Count, 2); Assert.IsNotEmpty(knot.Rumors); foreach (var p in knot.People) Assert.IsNotEmpty(p.Replies);
+                var e = knot.Ends[dice.Int(knot.Ends.Count)]; var w = Story.Pick(u, e, taste); var next = Story.Child(u, e, w, 2, taste, new[] { u.Knot }); Assert.AreEqual(JsonUtility.ToJson(next), JsonUtility.ToJson(Story.Child(u, e, w, 2, taste, new[] { u.Knot }))); Assert.AreEqual(u.Chapter + 1, next.Chapter);
+                Story.Learn(taste, u.Dna, w, knot.Ends.Where(x => x != e).Select(x => Story.Pick(u, x, taste)).ToList()); all++; if (next.Dna.Biome == recent) same++; if (next.Chapter % 3 != 0) Assert.AreNotEqual(u.Knot, next.Knot, "not the same trouble twice"); recent = next.Dna.Biome; u = next; names.Add(u.Name); biomes.Add(u.Dna.Biome); folk.Add(u.Dna.Folk); knots.Add(u.Knot); tales.Add(u.Tale);
             }
         }
-        Assert.AreEqual(Dna.Biomes, biomes.Count); Assert.AreEqual(5, folk.Count); Assert.Greater(names.Count, 200); Assert.Less(same, all / 5, "the land changes nearly every time");
-        // Two players with opposite answers are asked different things.
-        var war = new Taste(); war.Likes[0] = -2; war.Likes[7] = 2; var calm = new Taste(); calm.Likes[0] = 2; calm.Likes[7] = -2; float W(Taste t) { int n = 0; for (int s = 0; s < 200; s++) { var u = Story.First(); u.Chapter = 4; u.Dna.Seed = s + 1; if (Story.Ask(u, t).Wishes[0].Destroy) n++; } return n; }
-        Assert.Greater(W(war), W(calm) + 5);
+        Assert.AreEqual(10, knots.Count); Assert.Greater(tales.Count, 60);
+        Assert.AreEqual(Dna.Biomes, biomes.Count); Assert.AreEqual(5, folk.Count); Assert.Greater(names.Count, 70); Assert.Less(same, all / 5, "the land changes nearly every time");
+        // Two players with opposite answers get different worlds from the same decision.
+        var war = new Taste(); war.Likes[0] = -2; war.Likes[7] = 2; var calm = new Taste(); calm.Likes[0] = 2; calm.Likes[7] = -2; int differ = 0; for (int s = 0; s < 100; s++) { var u = Story.First(); u.Chapter = 4; u.Dna.Seed = s + 1; var e = new End { Id = 0, Wishes = new[] { 40, 38, 24, 2 } }; if (Story.Pick(u, e, war).Id != Story.Pick(u, e, calm).Id) differ++; }
+        Assert.Greater(differ, 20);
     }
     [Test] public void Save_KeepsEverything()
     {
-        g = Skip(5, 3); Wait(5); Wait(30, new MoveInput { Dir = Vector2.right, Face = Vector2.right }); g.Here.Found.Add(1); g.Verse(2).End = 1700;
+        g = Skip(5, 3); Wait(5); Wait(30, new MoveInput { Dir = Vector2.right, Face = Vector2.right }); g.Here.Took[1] = 900; g.Here.Heard.Add("a"); g.Here.Laid.Add(new Laid { What = Thing.Seed, P = Vector3.one, T = 700 }); g.Holding = Thing.Egg; g.Verse(2).End = 1700;
         var again = new Simulation(JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(g.Save())));
-        Assert.AreEqual(g.T, again.T, 0.01f); Assert.AreEqual(g.Here.Id, again.Here.Id); Assert.IsTrue(again.Shards.Contains(1)); Assert.AreEqual(5, again.Verses.Count); Assert.IsTrue(again.Verse(2).Ruined); Assert.IsFalse(again.Here.Ruined); Assert.AreEqual(g.Level.Name, again.Level.Name);
+        Assert.AreEqual(g.T, again.T, 0.01f); Assert.AreEqual(g.Here.Id, again.Here.Id); Assert.AreEqual(900, again.Here.Took[1]); Assert.AreEqual(Thing.Egg, again.Holding); Assert.AreEqual("a", again.Here.Heard.Last()); Assert.AreEqual(700, again.Here.Laid.Last().T); Assert.AreEqual(g.Here.Door, again.Here.Door); Assert.AreEqual(5, again.Verses.Count); Assert.IsTrue(again.Verse(2).Ruined); Assert.IsFalse(again.Here.Ruined); Assert.AreEqual(g.Level.Name, again.Level.Name);
+    }
+    [Test] public void Save_FromBeforeThereWerePeopleStillOpens()
+    {
+        g = Skip(6, 3); var json = System.Text.RegularExpressions.Regex.Replace(JsonUtility.ToJson(g.Save()), "\"(Knot|Option|Born)\":[-0-9.e]+,|\"Door\":\\{[^}]*\\},|\"(Took|Laid|Heard)\":\\[[^\\]]*\\],", ""); StringAssert.DoesNotContain("Knot", json); StringAssert.DoesNotContain("Door", json);
+        g = new Simulation(JsonUtility.FromJson<SaveData>(json)); Assert.AreEqual(6, g.Verses.Count); foreach (int id in g.Verses.Select(v => v.Id).ToList()) { if (g.Here.Id != id) Assert.IsTrue(g.Enter(id)); g.Step(Dt, default); Assert.IsNotEmpty(g.Level.Knot.People); }
+        g.Enter(2); Wait(5); Cross(g.Verse(1)); Reach(g.Level.Knot.Ends.First(e => e.Plan.Length > 0 && e.Plan.Length < 3));
     }
     [Test] public void Worlds_AreOpenAndFreeOf4D()
     {

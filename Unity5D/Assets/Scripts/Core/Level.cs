@@ -34,7 +34,7 @@ namespace Game5D
     public class ShardDef
     {
         public Vector3 P; public Func<float, Vector3> Move; public string Hint;      // Hint is shown near it until it is taken
-        public Vector3 HintAt; public float HintR = 14; public int Eras = Era.All;
+        public Vector3 HintAt; public float HintR = 14; public int Eras = Era.All; public Thing Thing;      // Thing: what lies there in the endless game
         public Vector3 At(float t) => Move == null ? P : P + Move(t);
     }
 
@@ -72,7 +72,7 @@ namespace Game5D
         public Vector3 Spawn, Portal; public float SpawnYaw, Radius = 90, StartHour = 8;
         public BoxDef[] Boxes; public PropDef[] Props; public ShardDef[] Shards;
         // The endless game only.
-        public Dna Dna; public BeastDef[] Beasts = Array.Empty<BeastDef>(); public BossDef Boss; public Levels.Site[] Sites = Array.Empty<Levels.Site>();
+        public Dna Dna; public Knot Knot; public BeastDef[] Beasts = Array.Empty<BeastDef>(); public BossDef Boss; public Levels.Site[] Sites = Array.Empty<Levels.Site>();
         // The special mode only.
         public ItemDef[] Items = Array.Empty<ItemDef>(); public SlotDef[] Slots = Array.Empty<SlotDef>(); public Vector3[] Buttons = Array.Empty<Vector3>(); public Vector3? Plate;
         public (Vector3 P, string Flag)[] Cages = Array.Empty<(Vector3, string)>();      // violet boxes that open when the flag is set

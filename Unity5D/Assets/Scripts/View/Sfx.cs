@@ -37,6 +37,7 @@ namespace Game5D.View
             clips[GameEvent.BossDown] = Make("boss", 2.2f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.06f; return low * 1.4f + (Tau(262, t) + Tau(330, t) * (t > 0.3f ? 1 : 0) + Tau(392, t) * (t > 0.6f ? 1 : 0) + Tau(523, t) * (t > 0.9f ? 1 : 0)) * 0.14f; });
             clips[GameEvent.Doom] = Make("doom", 2.6f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.04f; return low * 2.2f + Tau(70 - 12 * t, t) * 0.35f; });
             clips[GameEvent.Power] = Make("power", 1.2f, t => (Tau(392, t) + Tau(587, t) * (t > 0.12f ? 1 : 0) + Tau(784, t) * (t > 0.24f ? 1 : 0) + Tau(1175, t) * (t > 0.36f ? 1 : 0)) * 0.15f);
+            clips[GameEvent.Talk] = Make("talk", 0.22f, t => Tau(300 + 90 * Mathf.Sin(t * 60), t) * 0.16f); clips[GameEvent.Take] = Make("take", 0.25f, t => (Tau(520, t) + Tau(780, t) * (t > 0.07f ? 1 : 0)) * 0.16f); clips[GameEvent.Put] = Make("put", 0.2f, t => Tau(240 - 400 * t, t) * 0.3f);
             clips[GameEvent.Win] = Make("win", 1.6f, t => (Tau(523, t) + Tau(659, t) * (t > 0.15f ? 1 : 0) + Tau(784, t) * (t > 0.3f ? 1 : 0) + Tau(1047, t) * (t > 0.45f ? 1 : 0)) * 0.16f);
         }
 

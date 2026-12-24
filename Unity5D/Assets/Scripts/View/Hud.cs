@@ -11,8 +11,8 @@ namespace Game5D.View
             Blue = new Color(0.13f, 0.5f, 0.95f), Violet = new Color(0.55f, 0.3f, 0.92f), Red = new Color(1, 0.36f, 0.28f), Night = new Color(0.17f, 0.2f, 0.45f);
 
         readonly GameView game;
-        readonly VisualElement play, flash, clock, dial, powers, menu, win, settings, aim, gate, foe, map;
-        public readonly VerseMap Map; readonly Label crystals, goal, rate, prompt, toast, winText, place, leaving, story, foeName, foeHint, tKey; readonly Label[] wishes = new Label[3]; readonly VisualElement[] hearts = new VisualElement[6]; readonly Button fresh;
+        readonly VisualElement play, flash, clock, dial, powers, menu, win, settings, aim, talk, foe, map;
+        public readonly VerseMap Map; readonly Label crystals, goal, rate, prompt, toast, winText, place, leaving, story, foeName, line, bye, tKey; readonly Label[] says = new Label[6]; readonly VisualElement[] hearts = new VisualElement[6]; readonly Button fresh;
         readonly Label[] chips = new Label[4]; readonly Button[] modes = new Button[2]; readonly Button resume, toy, real, first, third, view;
         bool mirrored; float toastLeft, flashA, practice; int lesson, era = -1; bool sure, mapSeen, traveled;
 
@@ -41,9 +41,9 @@ namespace Game5D.View
 
             var center = new VisualElement { pickingMode = PickingMode.Ignore };
             center.style.position = Position.Absolute; center.style.left = 0; center.style.right = 0; center.style.bottom = 40; center.style.alignItems = Align.Center; play.Add(center);
-            gate = new VisualElement { pickingMode = PickingMode.Ignore }; Frame(gate, 26); gate.style.width = 780; gate.style.marginBottom = 14; center.Add(gate); story = Text(gate, 24, true); story.style.unityTextAlign = TextAnchor.MiddleCenter; story.style.marginBottom = 8;
-            for (int i = 0; i < 3; i++) { var l = wishes[i] = Text(gate, 20); Frame(l, 14); l.style.marginTop = 8; }
-            var note = Text(gate, 15); note.style.color = Dim; note.style.marginTop = 10; note.style.unityTextAlign = TextAnchor.MiddleCenter; note.text = "לוחצים על המספר במקלדת. רק מה שבחרת יקרה, וייצור יקום חדש. אפשר לחזור לשער ולבחור שוב";
+            talk = new VisualElement { pickingMode = PickingMode.Ignore }; Frame(talk, 24); talk.style.width = 780; talk.style.marginBottom = 14; center.Add(talk); story = Text(talk, 17, true); story.style.color = Blue; line = Text(talk, 22); line.style.marginTop = 2; line.style.marginBottom = 8;
+            for (int i = 0; i < says.Length; i++) { var l = says[i] = Text(talk, 18); Frame(l, 11); l.style.marginTop = 6; }
+            bye = Text(talk, 14); bye.style.color = Dim; bye.style.marginTop = 8; bye.text = "E  להיפרד";
             toast = Card(center, 20); prompt = Card(center, 21);
 
             aim = new VisualElement { pickingMode = PickingMode.Ignore }; var a = aim.style; a.position = Position.Absolute; a.left = a.top = Length.Percent(50); a.width = a.height = 7; a.marginLeft = a.marginTop = -3.5f;
@@ -52,7 +52,6 @@ namespace Game5D.View
             view = Btn(top, "", game.ToggleView, new Color(0.13f, 0.14f, 0.32f, 0.55f)); view.style.fontSize = 15; view.style.paddingTop = view.style.paddingBottom = 6;
             foe = new VisualElement { pickingMode = PickingMode.Ignore }; Frame(foe, 16); foe.style.alignItems = Align.Center; foe.style.marginTop = 6; foe.style.maxWidth = 620; top.Add(foe); foeName = Text(foe, 24, true); foeName.style.color = Red;
             var bar = new VisualElement(); bar.style.flexDirection = FlexDirection.Row; foe.Add(bar); for (int i = 0; i < hearts.Length; i++) { var h = hearts[i] = new VisualElement(); h.style.width = 46; h.style.height = 12; h.style.marginLeft = h.style.marginRight = 3; h.style.marginTop = h.style.marginBottom = 4; h.style.borderTopLeftRadius = h.style.borderTopRightRadius = h.style.borderBottomLeftRadius = h.style.borderBottomRightRadius = 6; bar.Add(h); }
-            foeHint = Text(foe, 16); foeHint.style.unityTextAlign = TextAnchor.MiddleCenter;
             map = Cover(root); Map = new VerseMap(map, game);
 
             win = Cover(root); winText = Text(win, 38, true); winText.style.unityTextAlign = TextAnchor.MiddleCenter;
@@ -124,18 +123,18 @@ namespace Game5D.View
 
         // ---------- events ----------
         public void Started() { var sim = game.Sim; toastLeft = practice = 0; sure = traveled = false; mapSeen = sim.Verses != null && sim.Verses.Count(v => v.Seen) > 2; era = -1; lesson = GameView.IsDone(game.Mode) || sim.Stars > 0 || sim.Verses != null && sim.Verses.Count > 1 ? 99 : 0; }
-        static readonly string[] powerText = { "<b>רווח באוויר</b> מחליף בין יום ללילה", "הזמן יכול לרוץ עד פי 8. הולכים ימינה כדי להאיץ", "<b>להחזיק רווח</b> בנפילה כדי לרחף", "קפיצה גבוהה יותר", "הזמן יכול לרוץ עד פי 32, ולהחליף עידנים שלמים", "רגליים מהירות יותר" };
+        static readonly string[] powerText = { "<b>רווח באוויר</b> מחליף בין יום ללילה", "הזמן יכול לרוץ עד פי 12. הולכים ימינה כדי להאיץ", "<b>להחזיק רווח</b> בנפילה כדי לרחף", "קפיצה גבוהה יותר", "הזמן יכול לרוץ עד פי 40, ולהחליף עידנים שלמים", "רגליים מהירות יותר" };
         void Toast(string s, float seconds) { toast.text = s; toastLeft = seconds; }
         public void OnEvent(GameEvent e)
         {
             string s = e switch {
-                GameEvent.Fork => $"יקום חדש: {game.Sim.Here.Name}. הבחירה שלך יצרה אותו. חוזרים ליקום הקודם עם T", GameEvent.Doom => $"{game.Sim.Verse(game.Sim.Here.Parent).Name} נחרב. עברתם ליקום אחר, והוא בשלום",
+                GameEvent.Fork => $"החלטת: {game.Sim.Here.Choice}\nהעולם שבו זה לא קרה ממשיך בלעדיך", GameEvent.Doom => $"{game.Sim.Verse(game.Sim.Here.Parent).Name}: שם הכול נחרב. כאן זה לא קרה",
                 GameEvent.Flip => game.Sim.Hour > 6 && game.Sim.Hour < 18 ? "יום" : "לילה", GameEvent.Hit => "פגיעה!", GameEvent.Hurt => "אאוץ׳!",
-                GameEvent.BossDown => game.Sim.Bosses == 1 ? "הבוס הובס! כוח חדש: " + powerText[4] : "הבוס הובס!",
+                GameEvent.BossDown => game.Sim.Bosses == 1 && game.Sim.Stars < 4 ? "הבוס הובס! כוח חדש: " + powerText[4] : "הבוס הובס!",
                 GameEvent.Power => "כוח חדש! " + powerText[System.Array.IndexOf(Simulation.Price, game.Sim.Stars)],
                 GameEvent.Splash => "המים סחפו אותך חזרה לחוף",
                 GameEvent.Press => "נפתח!",
-                GameEvent.Shard => game.Sim.PortalOpen ? (game.Sim.Verses == null ? "זה היה הגביש האחרון! השער נפתח מתחת לעמוד האור הירוק" : "כל הגבישים כאן! השער נפתח, מתחת לעמוד האור הירוק") : game.Sim.Shards.Count == game.Sim.Level.Shards.Length ? $"כל הגבישים כאן! עכשיו {game.Sim.Level.Boss.Name} שומר על השער" : $"גביש! נשארו {game.Sim.Level.Shards.Length - game.Sim.Shards.Count}", _ => null };
+                GameEvent.Shard => game.Sim.PortalOpen ? "זה היה הגביש האחרון! השער נפתח מתחת לעמוד האור הירוק" : $"גביש! נשארו {game.Sim.Level.Shards.Length - game.Sim.Shards.Count}", _ => null };
             if (s != null) { Toast(s, e == GameEvent.Power || e == GameEvent.BossDown || e == GameEvent.Fork || e == GameEvent.Doom ? 7 : e == GameEvent.Flip || e == GameEvent.Hit || e == GameEvent.Hurt ? 1.2f : 4); }
             if (e == GameEvent.Shift) { flashA = 1; traveled = true; } if (e == GameEvent.Fork || e == GameEvent.Doom) traveled = false; if (e == GameEvent.Hurt) flashA = 0.3f;
         }
@@ -150,13 +149,13 @@ namespace Game5D.View
             if (game.InMenu)
             {
                 string best = game.Mode == 0 && sim.Bosses > 0 ? "  ★" + (sim.Bosses > 1 ? " " + sim.Bosses : "") : "";
-                modes[0].text = $"אינסוף יקומים{best}\n<size=17>הצעדים שלך מזיזים את הזמן.\nכל בחירה יוצרת יקום חדש ושונה.</size>";
+                modes[0].text = $"אינסוף יקומים{best}\n<size=17>הצעדים שלך מזיזים את הזמן.\nמה שתחליטו עם מי שתפגשו יוצר יקומים.</size>";
                 modes[1].text = $"אורח מהממד הרביעי{(GameView.IsDone(1) ? "  ★" : "")}\n<size=17>מה שאפשר לעשות לציור על דף,\nאתם יכולים לעשות לעולם הזה.</size>";
                 Show(resume, (sim.Started || sim.Stars > 0) && !sim.Won); Show(fresh, game.HasProgress); fresh.text = sure ? "כל היקומים יימחקו. ללחוץ שוב" : "התחלה מחדש"; return;
             }
             if (sim.Won) { winText.text = four ? "כל הגבישים אצלך, והדרך הביתה לממד הרביעי פתוחה!" : ""; return; } sure = false;
 
-            crystals.text = $"גבישים: {sim.Shards.Count} מתוך {sim.Level.Shards.Length}"; goal.text = Goal(sim); Show(place, !four); Show(tKey, !four);
+            Show(goal, four); Show(crystals, four || sim.Holding != Thing.None); crystals.text = four ? $"גבישים: {sim.Shards.Count} מתוך {sim.Level.Shards.Length}" : $"<size=18>ביד: {Things.Name(sim.Holding)}</size>"; goal.text = four ? sim.PortalOpen ? "השער פתוח: עמוד האור הירוק" : "מתחת לעמודי האור הזהובים" : ""; Show(place, !four); Show(tKey, !four);
             Show(clock, !four); Show(powers, four);
             if (!four)
             {
@@ -167,19 +166,12 @@ namespace Game5D.View
                 float c = Mathf.Cos(sim.Xw), s = sim.Size; bool thin = Mathf.Abs(c) < 0.5f; Chip(0, sim.W > 0.1f); Chip(1, sim.Carried >= 0 || sim.Hand(out _) != HandAct.None); Chip(2, c < 0.5f); Chip(3, Mathf.Abs(s - 1) > 0.05f);
                 chips[1].text = sim.Carried >= 0 ? "F   להניח את הכפפה בכל מקום" : "F   להושיט יד לתוך דבר סגור";
                 chips[2].text = "E   להסתובב: " + (thin ? "דק כמו נייר" : c < 0 ? "תמונת ראי" : "רגיל"); chips[3].text = "Q   לשנות גודל: " + (s < 0.95f ? "קטן" : s > 1.05f ? "ענק" : "רגיל");
-                Show(gate, false); Show(foe, false); if (sim.Mirrored && !mirrored) { toast.text = "התהפכת: ימין ושמאל התחלפו, אז כל העולם נראה כמו במראה"; toastLeft = 5; }
+                Show(talk, false); Show(foe, false); if (sim.Mirrored && !mirrored) { toast.text = "התהפכת: ימין ושמאל התחלפו, אז כל העולם נראה כמו במראה"; toastLeft = 5; }
                 mirrored = sim.Mirrored;
             }
 
             string say = Say(sim); Show(prompt, say != null); if (say != null) prompt.text = say;
             toastLeft -= dt; Show(toast, toastLeft > 0); Lesson(sim, dt);
-        }
-        static string Goal(Simulation sim)
-        {
-            if (sim.PortalOpen) return "השער פתוח: עמוד האור הירוק"; if (sim.Verses == null) return "מתחת לעמודי האור הזהובים";
-            if (sim.Shards.Count == sim.Level.Shards.Length) return $"{sim.Level.Boss.Name} שומר על השער";
-            int next = Enumerable.Range(0, Simulation.Price.Length).Where(i => Simulation.Price[i] > sim.Stars).OrderBy(i => Simulation.Price[i]).DefaultIfEmpty(-1).First();
-            return "מתחת לעמודי האור הזהובים" + (next < 0 ? "" : $"\n<size=14>הכוח הבא: עוד {Simulation.Price[next] - sim.Stars}</size>");
         }
         /// <summary>What is on the screen only in the endless game.</summary>
         void Endless(Simulation sim)
@@ -194,18 +186,33 @@ namespace Game5D.View
             traveled = false;
             bool many = sim.Verses.Count > 1; Show(leaving, many); leaving.text = $"אם עוזבים, הזמן כאן ימשיך {(sim.Flow > 0 ? "קדימה" : "אחורה")} ×{Mathf.Abs(sim.Flow):0.#}";
             tKey.text = many ? $"T   מפת היקומים ({sim.Verses.Count})" : "T   מפת היקומים"; tKey.style.backgroundColor = many && !mapSeen ? new Color(1, 0.8f, 0.3f) : Panel;
-            bool ask = sim.AtGate && sim.Offer != null; Show(gate, ask);
-            if (ask) { story.text = sim.Offer.Scene; for (int i = 0; i < 3; i++) { bool on = i < sim.Offer.Wishes.Length; Show(wishes[i], on); if (!on) continue; var w = sim.Offer.Wishes[i]; wishes[i].text = $"<b>{i + 1}</b>    {w.Text}" + (w.Destroy ? "\n<size=15>היקום הזה ייחרב. האחרים יישארו</size>" : ""); wishes[i].style.color = w.Destroy ? Red : Ink; } }
+            Show(talk, sim.Talk != null);
+            if (sim.Talk != null)
+            {
+                story.text = sim.Talk.Name; line.text = sim.Line; var all = sim.Replies();
+                for (int i = 0; i < says.Length; i++)
+                {
+                    bool on = i < all.Count; Show(says[i], on); if (!on) continue; var end = all[i].End; var old = sim.Decided(end);
+                    says[i].text = $"<b>{i + 1}</b>    {all[i].Text}" + (old == null ? "" : $"\n<size=14>זה כבר קרה ב{old.Name}</size>"); says[i].style.opacity = old == null ? 1 : 0.55f;
+                    // What cannot be taken back in this universe looks different from just talking.
+                    var c = end == null ? Line : new Color(1, 0.7f, 0.15f); var s = says[i].style; s.borderTopColor = s.borderBottomColor = s.borderLeftColor = s.borderRightColor = c; s.unityFontStyleAndWeight = end == null ? FontStyle.Normal : FontStyle.Bold;
+                }
+            }
             var b = sim.Level.Boss; bool fight = b != null && sim.BossAlive && (sim.Pos - b.P).magnitude < 40; Show(foe, fight);
-            if (fight) { foeName.text = b.Name; foeHint.text = b.Hint; for (int i = 0; i < hearts.Length; i++) { Show(hearts[i], i < b.Hits); hearts[i].style.backgroundColor = i < b.Hits - u.Hits ? new Color(1, 0.3f, 0.5f) : new Color(0.7f, 0.72f, 0.8f); } }
+            if (fight) { foeName.text = b.Name; for (int i = 0; i < hearts.Length; i++) { Show(hearts[i], i < b.Hits); hearts[i].style.backgroundColor = i < b.Hits - u.Hits ? new Color(1, 0.3f, 0.5f) : new Color(0.7f, 0.72f, 0.8f); } }
         }
         void Chip(int i, bool on) { chips[i].style.backgroundColor = on ? Violet : Panel; chips[i].style.color = on ? Color.white : Ink; }
 
-        /// <summary>One message at a time: first a choice, then something in reach, then the tutorial, then a hint about a crystal close by.</summary>
+        /// <summary>One message at a time: what is in reach, then the tutorial. Nobody here says what to do: that is for the player to find out.</summary>
         string Say(Simulation sim)
         {
-            if (sim.Verses != null && sim.AtGate) return null;
-            if (sim.Verses != null && sim.Verses.Count > 1 && !mapSeen) return "<b>T</b>  פותחים את מפת היקומים, רואים את כולם, ועוברים לכל יקום שרוצים";
+            if (sim.Talk != null) return null;
+            if (sim.Verses != null && (lesson > 1 || sim.Verses.Count > 1))
+            {
+                var what = sim.Reach(out var who, out int which, out var to);
+                string near = what switch { Aim.Person => who.Name, Aim.Item => Things.Name(sim.Level.Shards[which].Thing), Aim.Laid => Things.Name(sim.Now(sim.Here.Laid[which])), Aim.Touch => to.Name, _ => null };
+                if (near != null) return $"<b>E</b>  {near}";
+            }
             if (sim.NoRoom) return sim.Phased ? "יש כאן משהו. זזים קצת כדי לחזור לעולם" : "אין כאן מספיק מקום. זזים קצת";
             string hand = sim.Hand(out _) switch { HandAct.Crystal => "<b>F</b>  להושיט יד סביב הדופן ולקחת את הגביש", HandAct.Press => "<b>F</b>  לשלוח אצבע לכל כפתור, בבת אחת",
                 HandAct.Take => "<b>F</b>  להוציא את הכפפה מהעולם", HandAct.Fit => "<b>F</b>  להניח את הכפפה במקום שלה", HandAct.Wrong => "הכפפה והמקום הם תמונות ראי, כמו יד ימין ויד שמאל.\n<b>E, E</b>  להתהפך דרך הממד הרביעי", _ => null };
@@ -216,7 +223,7 @@ namespace Game5D.View
         }
         static readonly string[] walker = {
             "<b>W</b>  הולכים קדימה: הזמן מתקדם. כדאי להסתכל על השעון ועל השמש", "<b>S</b>  הולכים אחורה: הזמן חוזר אחורה", "<b>D</b>  הולכים ימינה: הזמן יהיה מהיר יותר", "<b>A</b>  הולכים שמאלה: הזמן יהיה איטי יותר",
-            "<b>רווח</b>  גם למעלה ולמטה מזיזים את הזמן: עולים וזה קדימה, יורדים וזה אחורה", "3 גבישים מחכים מתחת לעמודי האור. הם פותחים את השער, והשער יוצר יקומים חדשים" };
+            "<b>רווח</b>  גם למעלה ולמטה מזיזים את הזמן: עולים וזה קדימה, יורדים וזה אחורה", "<b>E</b>  לדבר, לקחת ולהניח. מכאן זה שלך" };
         static readonly string[] visitor = {
             "קו על דף לא עוצר אצבע: מרימים אותה ומניחים מעבר לו.\nכאן הקירות הם הקו. מחזיקים <b>Shift</b> והולכים",
             "מחוץ לעולם אין כוח משיכה: מחזיקים <b>Shift</b>, מסתכלים למעלה והולכים", "יש בעיר 10 גבישים סגורים, וכל אחד דורש כוח אחר.\nקיר סגול סגור גם בממד הרביעי" };

@@ -30,13 +30,13 @@ namespace Game5D.View
             timelineGlow = Glow(Color.cyan, 1); heroGlow = Glow(Color.cyan, 1); portalGlow = Glow(Color.white, 1); rayMat = Glass(Gold, 0.42f, 1.6f); openRay = Glass(new Color(0.35f, 1, 0.5f), 0.5f, 1.6f);
             Shader.SetGlobalFloat("_Shore", sim.Level.HighWater); Shader.SetGlobalFloat("_Phase", 0);
             var dna = sim.Level.Dna; aura = dna == null ? Color.cyan : Color.HSVToRGB(Mathf.Repeat(dna.Hue + 0.5f, 1), 0.7f, 1); neon = Glow(aura, 1.3f); ember = Glow(new Color(1, 0.3f, 0.05f), 1.8f);
-            BuildLand(); BuildBoxes(); BuildProps(); BuildThings(); BuildBeasts(); BuildBoss(); PrepareFields(); Paint();
+            BuildLand(); BuildBoxes(); BuildProps(); BuildThings(); BuildBeasts(); BuildFolk(); BuildBoss(); PrepareFields(); Paint();
 
             var ray = new MeshKit(); ray.Ray(0.55f, 60); var rayMesh = ray.ToMesh();
             Transform Ray(Transform at, Material m) { var t = Make("Light beam", rayMesh, m).transform; t.SetParent(at, false); t.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off; return t; }
-            portal = Prop("Portal", portalGlow, root.transform); portal.position = sim.Level.Portal; portalRay = Ray(portal, openRay);
+            if (sim.Level.FourD) { portal = Prop("Portal", portalGlow, root.transform); portal.position = sim.Level.Portal; portalRay = Ray(portal, openRay); }
             var shardMat = Glow(new Color(1, 0.8f, 0.15f), 1.3f);
-            for (int i = 0; i < sim.Level.Shards.Length; i++)
+            for (int i = 0; sim.Level.FourD && i < sim.Level.Shards.Length; i++)
             {
                 var fig = Figure4D.Shard(); var holder = new GameObject("Crystal").transform; holder.SetParent(root.transform, false);
                 Make("Gem", fig.Slice, shardMat, Named("Gold")).transform.SetParent(holder, false); Ray(holder, rayMat); shards.Add((holder, fig));
@@ -121,20 +121,21 @@ namespace Game5D.View
             for (int i = 0; i < shards.Count; i++)
             {
                 var (tr, fig) = shards[i]; bool here = !sim.Shards.Contains(i); tr.gameObject.SetActive(here); if (!here) continue;
-                tr.position = sim.ShardAt(i); tr.GetChild(0).gameObject.SetActive((sim.Level.Shards[i].Eras & sim.Age) != 0);      // the beam of light shows the place in every age
-                // The visitor's crystals turn in 4D, so their slice changes shape; the others are solid 3D gems.
-                if (sim.Level.FourD) fig.Update(sim.T * 1.3f + i, sim.T * 0.9f + 0.4f, 0.16f * Mathf.Sin(sim.T * 1.7f));
-                else { fig.Update(0, 0, 0); tr.rotation = Quaternion.Euler(0, sim.T * 80, 0); }
+                tr.position = sim.ShardAt(i);
+                // The crystals turn in 4D, so their slice changes shape.
+                fig.Update(sim.T * 1.3f + i, sim.T * 0.9f + 0.4f, 0.16f * Mathf.Sin(sim.T * 1.7f));
             }
-            // Hidden when the camera is inside it, or it would fill the whole view.
-            portal.gameObject.SetActive((eye - portal.position - Vector3.up * 1.5f).magnitude > (first ? 0.9f : 2.6f)); portalRay.gameObject.SetActive(sim.PortalOpen);
-            portalGlow.SetColor("_BaseColor", sim.PortalOpen ? new Color(0.35f, 1, 0.5f) * 1.8f : new Color(0.7f, 0.72f, 0.8f) * Mathf.Lerp(1, 0.5f, night));
+            if (portal != null)
+            {   // Hidden when the camera is inside it, or it would fill the whole view.
+                portal.gameObject.SetActive((eye - portal.position - Vector3.up * 1.5f).magnitude > (first ? 0.9f : 2.6f)); portalRay.gameObject.SetActive(sim.PortalOpen);
+                portalGlow.SetColor("_BaseColor", sim.PortalOpen ? new Color(0.35f, 1, 0.5f) * 1.8f : new Color(0.7f, 0.72f, 0.8f) * Mathf.Lerp(1, 0.5f, night));
+            }
 
             if (named.TryGetValue("Window", out var window)) window.SetColor("_EmissionColor", new Color(1, 0.62f, 0.25f) * night * 1.6f);
             if (named.TryGetValue("Glazing", out var panes)) panes.SetColor("_EmissionColor", (age & Era.Mask(Era.After, Era.Ruin)) != 0 ? Color.black : new Color(1, 0.72f, 0.4f) * night * 0.9f);
             foreach (var l in lamps) l.enabled = (l.transform.position - eye).sqrMagnitude < 1600;
 
-            RefreshHero(dt, color);  RefreshThings(dt, cam, first);
+            RefreshHero(dt, color); RefreshThings(dt, cam, first); RefreshFolk(dt); RefreshItems(cam, first); RefreshSeams();
             dust.transform.position = sim.Pos + Vector3.up * 2; var main = dust.main; main.simulationSpeed = Mathf.Min(6, Mathf.Abs(sim.Rate));
         }
 

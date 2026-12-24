@@ -51,7 +51,6 @@ namespace Game5D.View
         // ---------- the map of universes ----------
         public bool MapOpen { get; private set; }
         public void ToggleMap() { if (Sim.Verses == null) return; MapOpen = !MapOpen; if (MapOpen) hud.Map.Open(); }
-        public void Travel(int id) { MapOpen = false; Sim.Enter(id); }
 
         bool? firstPerson;
         /// <summary>First person (default) or third person. The choice is remembered.</summary>
@@ -151,9 +150,8 @@ namespace Game5D.View
                 if (k.qKey.wasPressedThisFrame) size = (size + 1) % sizes.Length;
                 return;
             }
-                        if (k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame) Sim.Choose(0);
-            if (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame) Sim.Choose(1);
-            if (k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame) Sim.Choose(2);
+            if (k.eKey.wasPressedThisFrame) { if (Sim.Use() is Aim.Item or Aim.Laid or Aim.Put) world.ReachOut(); }
+            for (int i = 0; i < 6; i++) if (k[Key.Digit1 + i].wasPressedThisFrame || k[Key.Numpad1 + i].wasPressedThisFrame) { Sim.Answer(i); break; }
         }
 
         Vector2 Ahead => new Vector2(Mathf.Sin(yaw * Mathf.Deg2Rad), Mathf.Cos(yaw * Mathf.Deg2Rad));

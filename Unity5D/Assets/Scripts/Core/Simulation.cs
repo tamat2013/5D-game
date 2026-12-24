@@ -8,7 +8,7 @@ namespace Game5D
     public struct Box { public BoxDef Def; public Vector3 P, H; }
     /// <summary>Dir is world (x, z). Face is where the hero looks: it decides which way time runs.</summary>
     public struct MoveInput { public Vector2 Dir, Face; public bool Jump, Hold, Flip, Run, Phase; public float Up, Size; public int Turn; }
-    public enum GameEvent { Jump, Fork, Shift, Splash, Shard, Win, Reach, Phase, Press, Flip, Hit, Hurt, BossDown, Doom, Power }
+    public enum GameEvent { Jump, Fork, Shift, Splash, Shard, Win, Reach, Phase, Press, Flip, Hit, Hurt, BossDown, Doom, Power, Talk, Take, Put }
 
     /// <summary>All game rules, without rendering. The world is a pure function of world time and of the Dna of the universe.</summary>
     public partial class Simulation
@@ -33,7 +33,7 @@ namespace Game5D
         public bool Phased => W > PhaseW;
         public float Hour => Level.Hour(T);
         public float Water => Level.Water(T);
-        public bool PortalOpen => Shards.Count == Level.Shards.Length && !(Verses != null && BossAlive);
+        public bool PortalOpen => Verses == null && Shards.Count == Level.Shards.Length;
         /// <summary>The age of this universe right now, as a bit.</summary>
         public int Age => Verses == null ? Era.All : 1 << Era.At(T, Here.End);
         public Vector3 ShardAt(int i) => Level.Shards[i].At(T);
@@ -124,12 +124,12 @@ namespace Game5D
             floor = null; Grounded = false;
             MoveFlat(0, Vel.x * dt, boxes, stood); MoveFlat(2, Vel.z * dt, boxes, stood);
             MoveUp(Vel.y * dt, boxes);
-            Land(dt, stood && !jumped);
+            Land(dt, stood && !jumped); if (Verses != null) Aside();
 
             var moved = new Vector2(Pos.x - before.x, Pos.z - before.z) / dt;
             float oldT = T;
             if (Level.FourD) { Rate = Started ? 1 : 0; T += Rate * dt; } else RunTime(dt, moved, Pos.y - before.y, input);
-            if (!Phased) { if (T != oldT) FollowWorld(oldT); Touch(); if (Level.FourD) PressPlate(); else { Fight(dt, Mathf.Abs(T - oldT) > 1e-5f); if (AtGate) Gate(); } }
+            if (!Phased) { if (T != oldT) FollowWorld(oldT); if (Verses == null) Touch(); if (Level.FourD) PressPlate(); else { Fight(dt, Mathf.Abs(T - oldT) > 1e-5f); if (Talk != null && !Hears(Talk, 3.6f)) Talk = null; } }
 
             if (Water - Level.Ground.At(Pos.x, Pos.z) > Wade && Pos.y < Water - Wade)
             { Pos = lastSafe; Vel = Vector3.zero; Grounded = false; Events.Enqueue(GameEvent.Splash); }
@@ -211,9 +211,9 @@ namespace Game5D
             for (int i = 0; i < Level.Shards.Length; i++)
             {
                 if (Shards.Contains(i) || (Level.Shards[i].Eras & Age) == 0 || Vector3.Distance(Pos + Vector3.up * (0.39f * Tall), ShardAt(i)) > TouchRange * Mathf.Max(1, Size * 0.8f) || Closed(ShardAt(i))) continue;
-                Shards.Add(i); Events.Enqueue(GameEvent.Shard); if (Verses != null) { Here.Found.Add(i); Stars++; if (Array.IndexOf(Price, Stars) >= 0) Events.Enqueue(GameEvent.Power); }
+                Shards.Add(i); Events.Enqueue(GameEvent.Shard);
             }
-            if (Verses == null && PortalOpen && Vector3.Distance(Pos, Level.Portal) < 1.5f) { Won = true; Events.Enqueue(GameEvent.Win); }
+            if (PortalOpen && Vector3.Distance(Pos, Level.Portal) < 1.5f) { Won = true; Events.Enqueue(GameEvent.Win); }
         }
         /// <summary>A crystal inside a closed box, or on the other side of a wall, cannot be touched.</summary>
         bool Closed(Vector3 p)

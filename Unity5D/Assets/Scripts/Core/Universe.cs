@@ -49,7 +49,8 @@ namespace Game5D
         public Dna Dna = new Dna();
         public string Name, Tale, Choice;      // Choice: the answer of the player that made this universe
         public float T, Flow = 1, End = float.MaxValue;      // Flow: how fast time runs here, and which way, while nobody is here
-        public List<int> Found = new List<int>();
+        public int Knot, Option = -1; public float Born; public Vector2 Door;      // the trouble here; the end that made this universe, and the time and the place where it and its parent were one
+        public float[] Took = { -1, -1, -1 }; public List<Laid> Laid = new List<Laid>(); public List<string> Heard = new List<string>(); public string Friend;      // who heard the decision that made this universe, and is still here
         public bool Seen; public Vector3 Pos; [NonSerialized] public Level Made; public float Left;      // Left: the world time when it was left
         public bool Ruined => End < float.MaxValue;
         public int Age => Era.At(T, End);

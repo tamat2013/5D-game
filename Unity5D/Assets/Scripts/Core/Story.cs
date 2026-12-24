@@ -13,8 +13,6 @@ namespace Game5D
         public float Forward = 1, Back = 1;       // how the player moves through time
     }
 
-    /// <summary>An offer at the gate: what happened, and what can be done about it. Every answer makes a universe.</summary>
-    public class Offer { public string Scene; public Wish[] Wishes; }
     public class Wish
     {
         public int Id; public Topic Topic; public string Text, Tale; public bool Destroy;
@@ -23,8 +21,8 @@ namespace Game5D
     public enum Topic { Fire, Folk, Sky, Machine, Nature, Deep, Time, War }
 
     /// <summary>
-    /// The storyteller: a small learning engine that runs inside the game. It picks a scene that fits this universe, gives two or three answers
-    /// (one that fits what the player liked until now, one that is the opposite), and builds the next universe from the answer and from all the earlier ones.
+    /// The storyteller: a small learning engine that runs inside the game. Every decision has a few ways to change the world; it picks the one that fits this
+    /// universe and what the player liked until now, and builds the next universe from it and from all the earlier ones.
     /// The same path always leads to the same universes.
     /// </summary>
     public static class Story
@@ -87,18 +85,6 @@ namespace Game5D
             W(Topic.War, "להחליף את החרבות בכלי נגינה", "הצבאות הפכו לתזמורות, והעולם נעשה קצת פחות הגיוני", d => { d.Peace += 0.7f; d.Strange += 0.4f; }),
         };
 
-        static readonly (Topic Topic, string Text, Func<Dna, bool> When)[] scenes =
-        {
-            (Topic.Fire, "מתחת לשער הקרקע חמה, ועשן דק עולה ממנה.", null), (Topic.Fire, "ניצוץ אחד נשאר מהלילה שעבר, והוא לא נכבה.", null), (Topic.Fire, "ההר מאחורי השער נוהם, ואבנים מתגלגלות ממנו.", null),
-            (Topic.Folk, "ליד השער מחכה ביצה גדולה מאוד, והיא זזה.", null), (Topic.Folk, "מישהו השאיר ליד השער מפתח של עיר שלמה.", d => d.Folk != Dna.Nobody), (Topic.Folk, "שקט מדי כאן. עקבות קטנות מקיפות את השער.", null),
-            (Topic.Sky, "ירח שני עלה היום, קרוב מדי.", null), (Topic.Sky, "ליד השער עומד מנוף, ועליו כתוב: שמיים.", null), (Topic.Sky, "האבנים ליד השער מרחפות קצת מעל האדמה.", null),
-            (Topic.Machine, "בין העמודים עומדת מכונה ישנה, וכפתור אחד בה מהבהב.", null), (Topic.Machine, "המכונה שואלת שאלה, ומחכה לתשובה.", d => d.Tech > 0), (Topic.Machine, "מצאנו מכונה שהגיעה לכאן מיקום אחר.", null),
-            (Topic.Nature, "על סף השער מונח זרע זוהר.", null), (Topic.Nature, "הענפים סגרו על השער, והם ממשיכים לגדול.", d => d.Life > 0.3f), (Topic.Nature, "עלה אחד נושר מול השער, ולא מגיע לקרקע.", null),
-            (Topic.Deep, "ליד השער נפתח בור, ומשהו נושם בתוכו.", null), (Topic.Deep, "המים ליד השער יורדים לתוך סדק באדמה.", null), (Topic.Deep, "מתחת לשער יש דלת נוספת, והיא פונה למטה.", null),
-            (Topic.Time, "השעון שעל השער עצר, ומחכה שמישהו יכוון אותו.", null), (Topic.Time, "בצד השני של השער רואים את אותו המקום, לפני אלפי שנים.", null), (Topic.Time, "מישהו כתב על השער: כבר היית כאן.", null),
-            (Topic.War, "שני צבאות עומדים משני צידי השער.", d => d.Folk != Dna.Nobody), (Topic.War, "חרב תקועה באבן שליד השער.", null), (Topic.War, "מעבר לשער נשמעים תופים, והם מתקרבים.", null),
-        };
-
         static float Fit(Taste taste, float[] v) { float s = 0; for (int i = 0; i < v.Length; i++) s += taste.Likes[i] * v[i]; return s; }
         /// <summary>What a wish would change here, as numbers.</summary>
         static float[] Change(Dna d, Wish w)
@@ -108,38 +94,22 @@ namespace Game5D
             v[7] = w.Destroy ? 1 : -0.1f; return v;
         }
 
-        public static Offer Ask(Universe u, Taste taste)
+        /// <summary>What a decision does to the world: one of its wishes, the one that suits this universe and this player.</summary>
+        public static Wish Pick(Universe u, End end, Taste taste)
         {
-            var dice = new Dice(Dice.Mix(u.Dna.Seed, 77 + u.Forks)); var d = u.Dna;
-            var fit = scenes.Where(s => s.When == null || s.When(d)).ToList();
-            bool past = taste.Back > taste.Forward * 1.3f;      // someone who likes to go back gets more questions about time
-            var scene = fit[dice.Weighted(fit.Select(s => s.Topic == Topic.Time && past ? 2.5f : s.Topic == Topic.War && d.Peace < 0 ? 2 : 1f).ToList())];
-            // Every universe but the first offers a way to lose it from time to time; the first two gates stay gentle.
-            var open = Wishes.Where(w => (w.When == null || w.When(d)) && !(w.Destroy && (u.Chapter < 2 || u.Ruined))).ToList();
-            float Fresh(Wish w) => taste.Used.Contains(w.Id) ? 0.06f : 1;
-            var got = new List<Wish>(); int wanted = u.Chapter >= 3 && dice.Chance(0.5f) ? 3 : 2;
-            for (int k = 0; k < wanted; k++)
-            {
-                // First what suits the player, then the opposite, then anything at all.
-                float sign = k == 0 ? 1.2f : k == 1 ? -0.8f : 0;
-                var weights = open.Select(w => got.Contains(w) || got.Any(g => Same(d, g, w)) ? 0 : Fresh(w) * (w.Topic == scene.Topic ? 1 : k == 2 ? 0.05f : 0.004f) * Mathf.Exp(sign * Mathf.Clamp(Fit(taste, Change(d, w)), -2, 2))).ToList();
-                got.Add(open[dice.Weighted(weights)]);
-            }
-            return new Offer { Scene = scene.Text, Wishes = got.ToArray() };
+            var dice = new Dice(Dice.Mix(u.Dna.Seed, 77 + end.Id)); var d = u.Dna; var all = end.Wishes.Select(i => Wishes[i]).ToList();
+            // The first universe is gentle, and a universe can end only once.
+            var open = all.Where(w => (w.When == null || w.When(d)) && !(w.Destroy && (u.Chapter < 2 || u.Ruined))).ToList();
+            if (open.Count == 0) open = all.Where(w => !w.Destroy).ToList(); if (open.Count == 0) open.Add(Wishes[24]);
+            return open[dice.Weighted(open.Select(w => (taste.Used.Contains(w.Id) ? 0.1f : 1) * (w.Destroy ? 1.6f : 1) * Mathf.Exp(Mathf.Clamp(Fit(taste, Change(d, w)), -2, 2))).ToList())];
         }
-        /// <summary>Two answers must not lead to the same land.</summary>
-        static bool Same(Dna d, Wish a, Wish b) { var x = d.Clone(); a.Do(x); var y = d.Clone(); b.Do(y); return x.Biome != d.Biome && x.Biome == y.Biome; }
 
-        /// <summary>The player chose: move the taste towards the answer, away from the others.</summary>
-        public static void Learn(Taste taste, Dna d, Offer offer, int option)
+        /// <summary>The player decided: move the taste towards this wish, away from the ones that were left.</summary>
+        public static void Learn(Taste taste, Dna d, Wish wish, IList<Wish> others)
         {
-            var mine = Change(d, offer.Wishes[option]);
-            foreach (var w in offer.Wishes)
-            {
-                var other = Change(d, w); for (int i = 0; i < 8; i++) taste.Likes[i] = Mathf.Clamp(taste.Likes[i] + 0.35f * (mine[i] - other[i]) / (offer.Wishes.Length - 1), -2, 2);
-                taste.Used.Remove(w.Id); taste.Used.Add(w.Id);
-            }
-            while (taste.Used.Count > 16) taste.Used.RemoveAt(0);
+            var mine = Change(d, wish);
+            foreach (var w in others) { var other = Change(d, w); for (int i = 0; i < 8; i++) taste.Likes[i] = Mathf.Clamp(taste.Likes[i] + 0.35f * (mine[i] - other[i]) / others.Count, -2, 2); }
+            taste.Used.Remove(wish.Id); taste.Used.Add(wish.Id); while (taste.Used.Count > 12) taste.Used.RemoveAt(0);
         }
 
         // ---------- the next universe ----------
@@ -148,15 +118,14 @@ namespace Game5D
 
         public static Universe First()
         {
-            var u = new Universe { Id = 1, Tale = "כאן הכול מתחיל. כל בחירה בשער תיצור מכאן יקום חדש", Seen = true };
+            var u = new Universe { Id = 1, Tale = "כאן הכול מתחיל", Seen = true };
             u.Name = "העמק הראשון"; u.T = Era.Start(u.Dna.Start); return u;
         }
 
-        public static Universe Child(Universe from, Offer offer, int option, int id)
+        public static Universe Child(Universe from, End end, Wish w, int id, Taste taste, IEnumerable<int> recent)
         {
-            var w = offer.Wishes[option]; var d = from.Dna.Clone(); var dice = new Dice(Dice.Mix(Dice.Mix(from.Dna.Seed, w.Id + 1), from.Forks * 7 + option));
-            int start = d.Start; int now = from.Age; d.Start = -1; w.Do(d);
-            if (d.Start < 0) d.Start = now >= Era.After ? start : Mathf.Clamp(now, Era.Beasts, Era.Future);
+            var d = from.Dna.Clone(); var dice = new Dice(Dice.Mix(Dice.Mix(from.Dna.Seed, w.Id + 1), end.Id * 7 + from.Id));
+            int now = Mathf.Clamp(from.Age, Era.Beasts, Era.Future); d.Start = -1; w.Do(d); end.Also?.Invoke(d); bool leap = d.Start >= 0; if (!leap) d.Start = now;
             d.Seed = dice.Int(int.MaxValue / 2) + 1;
             d.Peace = Mathf.Clamp(d.Peace, -1, 1); d.Tech = Mathf.Clamp(d.Tech, -1, 1); d.Life = Mathf.Clamp(d.Life, 0.05f, 1); d.Heat = Mathf.Clamp(d.Heat * 0.85f, -1, 1);
             d.Strange = Mathf.Clamp(d.Strange * 0.92f, 0, 1); d.Gravity = Mathf.Clamp(d.Gravity, 0.42f, 1); d.Giant = Mathf.Clamp01(d.Giant * 0.9f);
@@ -168,7 +137,11 @@ namespace Game5D
                 d.Biome = dice.Weighted(home.Select((h, i) => i == old ? 0.02f : Mathf.Exp(-2.2f * (h - me).sqrMagnitude)).ToList());
             }
             if (d.Land == from.Dna.Land) d.Land = d.Biome == Dna.Desert ? Dna.Dunes : d.Biome == Dna.Volcano ? dice.Of(Dna.Craters, Dna.Ridges) : dice.Int(5);
-            return new Universe { Id = id, Parent = from.Id, Chapter = from.Chapter + 1, Dna = d, Tale = w.Tale, Choice = w.Text, Name = Name(d, dice), T = Era.Start(d.Start) };
+            return new Universe
+            {
+                Id = id, Parent = from.Id, Chapter = from.Chapter + 1, Dna = d, Tale = end.Tale + ". " + w.Tale, Choice = end.Text, Name = Name(d, dice), Option = end.Id, Born = Mathf.Max(1, from.T),
+                T = leap ? Era.Start(d.Start) : from.T, Knot = Knots.Pick(from, from.Chapter + 1, dice, taste, recent),
+            };
         }
 
         static readonly string[][] lands =
@@ -183,7 +156,7 @@ namespace Game5D
             if (d.Folk == Dna.Robots) more.Add("של הרובוטים"); if (d.Folk == Dna.Dinos) more.Add("של הדינוזאורים"); if (d.Folk == Dna.Fungi) more.Add("של עם הפטריות"); if (d.Folk == Dna.Nobody) more.Add("בלי אף אחד");
             if (d.Gravity < 0.7f) more.Add("בלי משקל"); if (d.Giant > 0.5f) more.Add("של הענקים"); if (d.Peace < -0.4f) more.Add("אחרי המלחמה"); if (d.Peace > 0.8f) more.Add("בזמן שלום");
             if (d.Strange > 0.7f) more.Add("מהצד השני של החלום"); if (d.Tech > 0.7f) more.Add("ממחר"); if (d.Tech < -0.6f) more.Add("בלי מכונות");
-            more.AddRange(new[] { "שמעבר לשער", "בין שתי שניות", "ליד סוף המפה", "עם שני ירחים", "בלי שעונים", "של יום אתמול" });
+            more.AddRange(new[] { "שמעבר לבחירה", "בין שתי שניות", "ליד סוף המפה", "עם שני ירחים", "בלי שעונים", "של יום אתמול" });
             return dice.Of(lands[d.Biome]) + " " + more[dice.Int(Mathf.Min(more.Count, more.Count > 6 ? more.Count - 5 : more.Count))];
         }
     }

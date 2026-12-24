@@ -11,7 +11,6 @@ namespace Game5D
     public class BossDef
     {
         public int Kind, Hits; public Vector3 P; public float Speed = 1, Seed; public string Name, Skin;
-        public string Hint => Kind == 0 ? "האגרוף נח רגע על הקרקע, והלב עליו. קופצים אליו כשהזמן זז" : Kind == 1 ? "המגן נפתח פעם ביום ופעם בלילה. קופצים מעל הזרועות" : "הלב בקצה הזנב. חותכים את הדרך, או הולכים אחורה והוא יבוא";
 
         public void Parts(float t, int hit, List<Part> into)
         {

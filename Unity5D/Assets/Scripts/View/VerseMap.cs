@@ -8,10 +8,10 @@ namespace Game5D.View
     /// <summary>The map of all universes (T). Every card is a live picture: the clocks go on, so ages change while you look.</summary>
     public class VerseMap
     {
-        const float W = 236, H = 282, StepX = 300, StepY = 304, Sky = 120;
+        const float W = 236, H = 328, StepX = 300, StepY = 350, Sky = 120;
         class Card { public Universe U; public VisualElement Box, Picture; public Label Name, Age, Flow; public Vector2 At; }
 
-        readonly GameView game; readonly ScrollView scroll; readonly VisualElement field, lines; readonly Label tip; readonly List<Card> cards = new List<Card>(); float next;
+        readonly GameView game; readonly ScrollView scroll; readonly VisualElement field, lines; readonly Label tip, notes; readonly List<Card> cards = new List<Card>(); float next;
 
         public VerseMap(VisualElement cover, GameView game)
         {
@@ -20,10 +20,12 @@ namespace Game5D.View
             tip = Hud.Text(cover, 18); tip.style.color = new Color(0.8f, 0.86f, 1); tip.style.unityTextAlign = TextAnchor.MiddleCenter; tip.style.marginBottom = 8;
             scroll = new ScrollView(ScrollViewMode.VerticalAndHorizontal); scroll.style.flexGrow = 1; scroll.style.alignSelf = Align.Stretch; scroll.style.marginLeft = scroll.style.marginRight = 30; scroll.style.marginBottom = 10; cover.Add(scroll);
             field = new VisualElement(); field.style.flexShrink = 0; scroll.Add(field); lines = new VisualElement { pickingMode = PickingMode.Ignore }; lines.generateVisualContent += DrawLines;
+            var page = new ScrollView(ScrollViewMode.Vertical); page.style.width = 900; page.style.height = 176; page.style.flexShrink = 0; page.style.backgroundColor = new Color(1, 1, 1, 0.1f); page.style.paddingLeft = page.style.paddingRight = 18; page.style.paddingTop = page.style.paddingBottom = 8; page.style.borderTopLeftRadius = page.style.borderTopRightRadius = page.style.borderBottomLeftRadius = page.style.borderBottomRightRadius = 14; cover.Add(page);
+            notes = Hud.Text(page, 16); notes.style.color = new Color(0.92f, 0.95f, 1);
             Hud.Btn(cover, "חזרה  (T)", game.ToggleMap);
         }
 
-        /// <summary>A family tree: the first universe is on the right, and every gate adds a column to the left.</summary>
+        /// <summary>A family tree: the first universe is on the right, and every decision adds a column to the left.</summary>
         public void Open()
         {
             var all = game.Sim.Verses; cards.Clear(); field.Clear(); field.Add(lines); lines.style.position = Position.Absolute; lines.style.left = lines.style.right = lines.style.top = lines.style.bottom = 0;
@@ -31,31 +33,36 @@ namespace Game5D.View
             float Place(Universe u) { var own = children[u.Id].Where(c => c != u).ToList(); float y = own.Count == 0 ? row++ : own.Select(Place).ToList().Average(); return at[u.Id] = y; }
             Place(all[0]); int last = all.Max(u => u.Chapter); field.style.width = last * StepX + 20; field.style.height = row * StepY;
             foreach (var u in all) cards.Add(Make(u, new Vector2((u.Chapter - 1) * StepX + 10, at[u.Id] * StepY + 6)));
-            tip.text = all.Count == 1 ? "כרגע יש יקום אחד. 3 גבישים פותחים את השער, והבחירה שלך בשער תיצור יקום חדש" : "לוחצים על יקום כדי לעבור אליו. הזמן בכולם ממשיך לרוץ, כמו שהשארתם אותו";
+            tip.text = all.Count == 1 ? "כרגע יש רק עולם אחד" : "הזמן בכולם ממשיך לרוץ, כמו שהשארת אותו"; Tell(game.Sim.Here);
             next = 0; Tick(); var mine = cards.First(c => c.U == game.Sim.Here).Box; scroll.schedule.Execute(() => scroll.ScrollTo(mine)).ExecuteLater(60);
         }
 
         Card Make(Universe u, Vector2 at)
         {
             var c = new Card { U = u, At = at }; bool here = u == game.Sim.Here; var color = WorldView.ColorOf(u.Id);
-            var b = c.Box = new Button(() => game.Travel(u.Id)) { text = "", focusable = false }; field.Add(b); var s = b.style; s.position = Position.Absolute; s.right = at.x; s.top = at.y; s.width = W; s.height = H; s.marginLeft = s.marginRight = s.marginTop = s.marginBottom = 0;
+            var b = c.Box = new VisualElement(); field.Add(b); var s = b.style; s.position = Position.Absolute; s.right = at.x; s.top = at.y; s.width = W; s.height = H; s.marginLeft = s.marginRight = s.marginTop = s.marginBottom = 0;
             s.paddingLeft = s.paddingRight = s.paddingTop = s.paddingBottom = 0; s.backgroundColor = new Color(0.97f, 0.98f, 1); s.overflow = Overflow.Hidden; s.alignItems = Align.Stretch; s.justifyContent = Justify.FlexStart;
             s.borderTopLeftRadius = s.borderTopRightRadius = s.borderBottomLeftRadius = s.borderBottomRightRadius = 16; s.borderTopWidth = s.borderBottomWidth = s.borderLeftWidth = s.borderRightWidth = here ? 6 : 3; s.borderTopColor = s.borderBottomColor = s.borderLeftColor = s.borderRightColor = here ? new Color(1, 0.75f, 0.15f) : color;
-            b.RegisterCallback<MouseEnterEvent>(_ => s.scale = new Scale(Vector2.one * 1.04f)); b.RegisterCallback<MouseLeaveEvent>(_ => s.scale = new Scale(Vector2.one));
+            b.RegisterCallback<MouseEnterEvent>(_ => { s.scale = new Scale(Vector2.one * 1.04f); Tell(u); }); b.RegisterCallback<MouseLeaveEvent>(_ => s.scale = new Scale(Vector2.one));
             c.Picture = new VisualElement { pickingMode = PickingMode.Ignore }; c.Picture.style.height = Sky; c.Picture.style.flexShrink = 0; c.Picture.generateVisualContent += ctx => Paint(ctx.painter2D, u, W - (here ? 12 : 6), Sky); b.Add(c.Picture);
             Label Row(int size, bool bold) { var l = Hud.Text(b, size, bold); l.pickingMode = PickingMode.Ignore; l.style.color = Hud.Ink; l.style.marginLeft = l.style.marginRight = 10; l.style.whiteSpace = WhiteSpace.NoWrap; l.style.overflow = Overflow.Hidden; l.style.marginTop = 1; return l; }
-            c.Name = Row(15, true); c.Age = Row(14, false); c.Flow = Row(14, true); var tale = Row(15, true); tale.style.whiteSpace = WhiteSpace.Normal; tale.style.color = Hud.Ink; tale.text = !string.IsNullOrEmpty(u.Choice) ? $"בחרת: {u.Choice}" : u.Tale ?? "כאן הכול התחיל";
+            c.Name = Row(15, true); c.Age = Row(14, false); c.Flow = Row(14, true); var tale = Row(15, true); tale.style.whiteSpace = WhiteSpace.Normal; tale.style.color = Hud.Ink; tale.text = !string.IsNullOrEmpty(u.Choice) ? $"החלטת: {u.Choice}" : u.Tale ?? "כאן הכול התחיל";
+            if (u.Id != game.Sim.Verses[0].Id) { var split = Row(12, false); split.style.whiteSpace = WhiteSpace.Normal; split.style.color = Hud.Dim; split.text = $"נפרד ב{Era.Names[Era.At(u.Born)]}, {Era.Say(Era.Year(u.Born))}, בשעה {Mathf.FloorToInt(Mathf.Repeat(8 + u.Born / Level.Day * 24, 24))}:00"; }
             return c;
         }
+
+        /// <summary>What people said there. Finding out what it means is the game.</summary>
+        void Tell(Universe u)
+        { notes.text = $"<b>מה ששמעת ב{u.Name}</b>\n" + (u.Heard.Count == 0 ? "עוד לא דיברת כאן עם אף אחד" : string.Join("\n", Enumerable.Reverse(u.Heard))); }
 
         public void Tick()
         {
             if (Time.unscaledTime < next) return; next = Time.unscaledTime + 0.2f; var sim = game.Sim;
             foreach (var c in cards)
             {
-                var u = c.U; bool here = u == sim.Here; float t = here ? sim.T : u.T, flow = here ? sim.Flow : u.Flow; int crystals = here ? sim.Shards.Count : u.Found.Count;
+                var u = c.U; bool here = u == sim.Here; float t = here ? sim.T : u.T, flow = here ? sim.Flow : u.Flow;
                 c.Name.text = here ? $"כאן: {u.Name}" : u.Name; c.Age.text = $"{Era.Names[Era.At(t, u.End)]}, {Era.Say(Era.Year(t))}";
-                bool stuck = flow > 0 ? t >= u.Last - 0.5f : t <= 0.5f; c.Flow.text = $"{(stuck ? "הגיע לקצה הזמן" : (flow > 0 ? "קדימה" : "אחורה") + $" ×{Mathf.Abs(flow):0.#}")}    <color=#C07800>{crystals}/3 גבישים</color>"; c.Flow.style.color = flow > 0 ? Hud.Blue : Hud.Red;
+                bool stuck = flow > 0 ? t >= u.Last - 0.5f : t <= 0.5f; c.Flow.text = $"{(stuck ? "הגיע לקצה הזמן" : (flow > 0 ? "קדימה" : "אחורה") + $" ×{Mathf.Abs(flow):0.#}")}"; c.Flow.style.color = flow > 0 ? Hud.Blue : Hud.Red;
                 c.Picture.MarkDirtyRepaint();
             }
         }

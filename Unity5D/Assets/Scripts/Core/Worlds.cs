@@ -30,7 +30,10 @@ namespace Game5D
         public static Level Make(Universe universe)
         {
             var dna = universe.Dna; int chapter = universe.Chapter; var dice = new Dice(dna.Seed); float s0 = dice.Range(0, 100), s1 = dice.Range(0, 100);
-            var turns = Shuffle(dice, 0, 1, 2, 3); var kinds = Shuffle(dice, lessons[Mathf.Min(chapter, 4) - 1]).Take(3).ToArray();
+            var knot = Knots.Plan(universe);
+            // A thing that belongs to one age must lie in a place that is open in every age.
+            var turns = Shuffle(dice, 0, 1, 2, 3); var kinds = Shuffle(dice, lessons[Mathf.Min(chapter, 4) - 1]).ToList(); int aged = Enumerable.Range(0, 3).Count(knot.Aged);
+            for (int i = 0; i < aged; i++) if (Slow(kinds[i])) { int k = kinds.FindIndex(i, x => !Slow(x)); (kinds[i], kinds[k]) = (kinds[k], kinds[i]); }
             var sites = Enumerable.Range(0, 4).Select(i => { var f = new Frame { Turn = turns[i] }; f.C = f.Out * 54 + f.Right * dice.Range(-12, 12); return new Site { F = f, Kind = i < 3 ? kinds[i] : 0 }; }).ToArray();
             bool boss = chapter % 3 == 0; var last = sites[3].F; var tide = sites.Take(3).FirstOrDefault(s => s.Kind == Trial.Tide);
             var ponds = Shuffle(dice, 0, 1, 2, 3).Take(2).Select(q => { float a = (45 + 90 * q + dice.Range(-6, 6)) * Mathf.Deg2Rad, r = dice.Range(54, 62); return new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r; }).ToArray();
@@ -73,19 +76,22 @@ namespace Game5D
             var g = new Ground(Shape); var b = new Builder { Ground = g, Dice = dice, Dna = dna };
 
             var shards = sites.Take(3).Select(s => Build(b, s)).ToArray();
-            Town(b);
+            Town(b); Well(b);
             var guard = boss ? Arena(b, last, chapter) : null; if (!boss) Landmark(b, last);
+            for (int i = 0; i < 3; i++) { shards[i].Thing = knot.Items[i]; if (knot.Aged(i)) shards[i].Eras = knot.When[i]; }
+            knot.Boss = guard; Knots.Cast(knot, sites, shards.Select(s => s.Eras).ToArray(), g);
             float Path(float x, float z) => Mathf.Max(Trail(x, z, trails, 1.2f), 1 - Smooth(7.5f, 9, Dist(x, z, 0, 0) + 0.4f * Mathf.Sin(x) * Mathf.Cos(z)));
             Wild(b, (x, z) => Path(x, z) > 0.02f || Dist(x, z, 0, 0) < 33 || sites.Any(s => Dist(x, z, s.F.C.x, s.F.C.y) < (s == tide ? 24 : 18)) || ponds.Any(p => Dist(x, z, p.x, p.y) < 12)
                 ? 0 : (0.25f + 0.75f * dna.Life) * (0.2f + 0.8f * Smooth(0.3f, 0.6f, Mathf.PerlinNoise(x * 0.05f + s0, z * 0.05f + s1))));
 
             return new Level
             {
-                Name = universe.Name, Dna = dna, Spawn = new Vector3(0, 0, -11), Portal = Vector3.zero, Ground = g, Radius = 88, Path = Path, Sites = sites.Take(3).ToArray(), Boss = guard,
+                Name = universe.Name, Dna = dna, Knot = knot, Spawn = new Vector3(0, 0, -11), Portal = Vector3.zero, Ground = g, Radius = 88, Path = Path, Sites = sites.Take(3).ToArray(), Boss = guard,
                 Water = t => -1.4f - 0.9f * Mathf.Cos((HourOf(t) - 4) * Mathf.PI / 12), HighWater = -0.5f,
                 Boxes = b.Boxes.ToArray(), Props = b.Props.ToArray(), Beasts = Beasts(b, sites), Shards = shards,
             };
         }
+        static bool Slow(Trial t) => t == Trial.Growth || t == Trial.Wall || t == Trial.Past;
         static T[] Shuffle<T>(Dice dice, params T[] list) { var a = (T[])list.Clone(); for (int i = a.Length - 1; i > 0; i--) { int k = dice.Int(i + 1); (a[i], a[k]) = (a[k], a[i]); } return a; }
 
         // ---------- the challenges ----------
@@ -97,7 +103,7 @@ namespace Game5D
             BoxDef Box(string skin, float u, float y, float v, float su, float h, float sv, Kind kind = Kind.Solid, Func<WorldState, bool> when = null)
             { var p = f.At(u, v); bool odd = f.Turn % 2 == 1; return b.Box(skin, p.x, y, p.y, odd ? su : sv, h, odd ? sv : su, kind, when); }
             Vector3 On(float u, float y, float v = 0) { var p = f.At(u, v); return new Vector3(p.x, y, p.y); }
-            ShardDef Shard(float u, float y, string hint, float r = 15, float hintU = 0) => new ShardDef { P = On(u, y), Hint = hint, HintAt = On(hintU, 0), HintR = r };
+            ShardDef Shard(float u, float y) => new ShardDef { P = On(u, y) };
             void Foot(int eras = Era.All) { Box("Stone", 0, -0.1f, 0, 1.3f, 0.35f, 1.3f).Eras = eras; }
 
             switch (site.Kind)
@@ -107,9 +113,9 @@ namespace Game5D
                     int n = 6 + dice.Int(4); float step = 1.3f, top = step * n + 0.6f; site.A = n;
                     Box(rock, 0, -0.2f, 0, 2.6f, top + 0.2f, 2.6f); Box("Beam", 0, top - 0.22f, 0, 3, 0.25f, 3, Kind.Decor);
                     for (int i = 0; i < n; i++) { float a = i * Mathf.PI / 3, u = 2.5f * Mathf.Cos(a), v = 2.5f * Mathf.Sin(a), y = step * (i + 1); Box(rock, u, y - 0.3f, v, 2, 0.3f, 2); }
-                    return Shard(0, top + 1, "מטפסים. קפיצה למעלה מקדמת את השעון, ונפילה מחזירה אותו");
+                    return Shard(0, top + 1);
                 }
-                case Trial.Tide: return Shard(0, 1.7f, "המים יורדים בלילה ועולים ביום. הליכה אחורה מחזירה את השעון", 13, -26);
+                case Trial.Tide: return Shard(0, 1.7f);
                 case Trial.Stones:
                 {
                     bool night = dice.Chance(0.6f); site.A = night ? 0 : 12;
@@ -119,11 +125,11 @@ namespace Game5D
                         s.Move = t => new Vector3(0, -(top + 0.15f) * (night ? 1 - Night(t) : Night(t)), 0);
                     }
                     Box(rock, 5.3f, -0.3f, 0, 5.4f, 7.9f, 5.4f);
-                    return Shard(5.3f, 8.6f, night ? "האבנים יוצאות מהאדמה רק בלילה. רווח באוויר מחליף בין יום ללילה" : "אבני הזהב יוצאות מהאדמה רק ביום. רווח באוויר מחליף בין יום ללילה", 17);
+                    return Shard(5.3f, 8.6f);
                 }
                 case Trial.Runner:
                 {
-                    float w = 0.7f * dice.Of(1, -1), r = 9; var s = Shard(0, 1.1f, "הגביש זז רק כשהזמן זז. הליכה הצידה עוצרת אותו", 18);
+                    float w = 0.7f * dice.Of(1, -1), r = 9; var s = Shard(0, 1.1f);
                     s.Move = t => new Vector3(r * Mathf.Cos(t * w), 0, r * Mathf.Sin(t * w)); return s;
                 }
                 case Trial.Growth:
@@ -131,7 +137,7 @@ namespace Game5D
                     bool grows = start > Era.Beasts && (start == Era.After || dice.Chance(0.6f)); float t0 = Era.Start(start); const float high = 12; site.A = grows ? -1 : 1;
                     float H(float t) => 0.4f + (high - 0.4f) * (grows ? Smooth(t0 - 260, t0 - 30, t) : 1 - Smooth(t0 + 30, t0 + 260, t));
                     var pole = Box(grows ? "Bark" : "Ice", 0, -0.3f, 0, 3.4f, high + 0.3f, 3.4f); pole.Move = t => new Vector3(0, H(t) - high, 0);
-                    var s = Shard(0, 1.1f, grows ? "העמוד הזה הוא עץ, והוא צמח לאט. חוזרים אל הימים שבהם היה נמוך" : "עמוד הקרח נמס עם השנים. מתקדמים אל הימים שבהם הוא נמוך"); s.Move = t => new Vector3(0, H(t), 0); return s;
+                    var s = Shard(0, 1.1f); s.Move = t => new Vector3(0, H(t), 0); return s;
                 }
                 case Trial.Wall:
                 {
@@ -139,26 +145,26 @@ namespace Game5D
                     b.Eras = back ? Era.From(start, Era.After) : Era.From(0, start); b.Ring("Stone", f.C.x, -0.3f, f.C.y, 12, 8, 12, 1);
                     foreach (int i in new[] { -1, 1 }) foreach (int k in new[] { -1, 1 }) Box("Stone", i * 5.5f, -0.3f, k * 5.5f, 2.4f, 9, 2.4f, Kind.Decor);
                     b.Eras = Era.All; Foot();
-                    return Shard(0, 1.2f, back ? $"החומה נבנתה ב{Era.Names[start]}. לפני זה לא היה כאן כלום. הליכה הצידה ימינה מאיצה את הזמן" : $"החומה תתפורר אחרי {Era.Names[start]}. הליכה הצידה ימינה מאיצה את הזמן", 17);
+                    return Shard(0, 1.2f);
                 }
                 case Trial.Past:
                 {
                     int era = start == Era.After || start > Era.Beasts && dice.Chance(0.5f) ? start - 1 : start + 1; site.A = era < start ? -1 : 1; Foot();
                     for (int i = 0; i < 6; i++) { float a = i * Mathf.PI / 3; Box("Stone", 5 * Mathf.Cos(a), -0.2f, 5 * Mathf.Sin(a), 0.9f, 1.6f + (i % 3) * 0.8f, 0.9f); }
-                    var s = Shard(0, 1.2f, $"הגביש מונח כאן רק ב{Era.Names[era]}. {(era < start ? "הולכים אחורה" : "הולכים קדימה")}, והליכה ימינה מאיצה את הזמן"); s.Eras = 1 << era; return s;
+                    var s = Shard(0, 1.2f); s.Eras = 1 << era; return s;
                 }
                 case Trial.Lift:
                 {
                     const float h = 7; Box(rock, 2.2f, -0.3f, 0, 4, h + 0.3f, 4); var lift = Box("Metal", -1.6f, 0, 0, 3.4f, 0.3f, 3.4f);
                     lift.Move = t => { float k = Mathf.Repeat(t / 26, 1); return new Vector3(0, (h - 0.35f) * (Smooth(0.12f, 0.4f, k) - Smooth(0.62f, 0.9f, k)), 0); };
                     foreach (int k in new[] { -1, 1 }) Box("Beam", 0.1f, 0, k * 1.9f, 0.2f, h, 0.2f, Kind.Decor);
-                    return Shard(2.2f, h + 1, "המעלית זזה רק כשהזמן זז. הולכים עליה הלוך וחזור, ולמעלה יורדים הצידה");
+                    return Shard(2.2f, h + 1);
                 }
                 case Trial.Door:
                 {
                     float open = dice.Of(4, 12, 19); site.A = open; b.Ring("Stone", f.C.x, -0.3f, f.C.y, 12, 8, 12, 1, f.Front, 3, 3.8f);
                     Box("Door", -5.5f, 0, 0, 0.4f, 3.5f, 3, Kind.Solid, w => Mathf.Repeat(HourOf(w.T) - open, 24) > 3); Foot();
-                    return Shard(0, 1.2f, $"הדלת פתוחה כל יום רק משעה {open:0}:00 עד {open + 3:0}:00. השעון נמצא למעלה", 18);
+                    return Shard(0, 1.2f);
                 }
                 default:
                 {
@@ -168,7 +174,7 @@ namespace Game5D
                         float a = i * Mathf.PI / 4; var p = Box(rock, 0, -0.2f, 0, 2.7f, 6, 2.7f);
                         p.Move = t => new Vector3(4.2f * Mathf.Cos(a + t * w), 0, 4.2f * Mathf.Sin(a + t * w));
                     }
-                    return Shard(0, 1.2f, "העמודים מסתובבים עם הזמן. כשהרווח מולך, עוצרים את הזמן בהליכה הצידה ונכנסים", 17);
+                    return Shard(0, 1.2f);
                 }
             }
         }
@@ -193,6 +199,12 @@ namespace Game5D
                 b.Eras = 1 << Era.Ruin; Wreck(b, x, z, "Burnt", true);
                 b.Eras = Era.All;
             }
+        }
+        /// <summary>The well in the middle of the square, where everybody meets.</summary>
+        static void Well(Builder b)
+        {
+            b.Eras = Era.From(Era.Ancient, Era.After); b.Box("Stone", 0, -0.2f, 0, 1.9f, 1, 1.9f); b.Box("Water", 0, 0.74f, 0, 1.4f, 0.1f, 1.4f, Kind.Decor);
+            foreach (int i in new[] { -1, 1 }) b.Box("Beam", i * 0.8f, 0.7f, 0, 0.16f, 1.7f, 0.16f, Kind.Decor); b.Box("Beam", 0, 2.35f, 0, 2.1f, 0.16f, 0.2f, Kind.Decor); b.Eras = Era.All;
         }
         static void House(Builder b, int style, float x, float z, int door, bool big, int plot)
         {
@@ -282,7 +294,7 @@ namespace Game5D
                 b.Props.Add(new PropDef { Kind = PropKind.Model, Model = who, Skin = dice.Of("Marble", "Gold", "Rock"), P = new Vector3(x, 2, z), Turn = (f.Turn * 90 + 180) % 360, Size = size, Eras = b.Eras }); b.Box(null, x, 2, z, 2.6f, 8, 2.6f); b.Eras = Era.All;
             }
         }
-        static string Folk(Dna d) => d.Folk == Dna.Robots ? "Robot" : d.Folk == Dna.Dinos ? "Dino" : d.Folk == Dna.Fungi ? "Mushroom" : "Person";
+        public static string Folk(Dna d) => d.Folk == Dna.Robots ? "Robot" : d.Folk == Dna.Dinos ? "Dino" : d.Folk == Dna.Fungi ? "Mushroom" : "Person";
 
         // ---------- the wild ----------
         static void Wild(Builder b, Func<float, float, float> density)
