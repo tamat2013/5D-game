@@ -1,7 +1,7 @@
 // Water with moving ripples, refraction, depth colour, sky reflection and foam at the shore. It moves with the game's time.
 Shader "Game5D/Water"
 {
-    Properties { _Shallow("Shallow", Color) = (0.2,0.7,0.8,1) _Deep("Deep", Color) = (0,0.2,0.35,1) _Foam("Foam", Float) = 0.5 _Ripple("Ripple", Float) = 0.12 _Clear("Clear depth", Float) = 1.6 _NormalMap("Ripples", 2D) = "bump" {} _Mirror("Reflect the scene", Float) = 0 _Puddle("Puddles on a floor", Float) = 0 }
+    Properties { _Shallow("Shallow", Color) = (0.2,0.7,0.8,1) _Deep("Deep", Color) = (0,0.2,0.35,1) _Foam("Foam", Float) = 0.5 _Ripple("Ripple", Float) = 0.12 _Clear("Clear depth", Float) = 1.6 _NormalMap("Ripples", 2D) = "bump" {} _Mirror("Reflect the scene", Float) = 0 _Puddle("Puddles on a floor", Float) = 0 _Fire("Glow like lava", Float) = 0 }
     SubShader
     {
         Tags { "RenderType"="Transparent" "Queue"="Transparent-10" "RenderPipeline"="UniversalPipeline" } ZWrite On ColorMask RGB Blend One SrcAlpha   // alpha = how much of the floor stays visible (0 for open water)
@@ -20,7 +20,7 @@ Shader "Game5D/Water"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
             #include "Air.hlsl"
-            CBUFFER_START(UnityPerMaterial) float4 _Shallow, _Deep, _NormalMap_ST; float _Foam, _Ripple, _Clear, _Mirror, _Puddle; CBUFFER_END
+            CBUFFER_START(UnityPerMaterial) float4 _Shallow, _Deep, _NormalMap_ST; float _Foam, _Ripple, _Clear, _Mirror, _Puddle, _Fire; CBUFFER_END
             TEXTURE2D(_NormalMap); SAMPLER(sampler_NormalMap); float _GameTime;
             struct V { float4 cs : SV_POSITION; float3 ws : TEXCOORD0; float fog : TEXCOORD1; };
             V Vert(float4 p : POSITION) { V o; o.ws = TransformObjectToWorld(p.xyz); o.cs = TransformWorldToHClip(o.ws); o.fog = ComputeFogFactor(o.cs.z); return o; }
@@ -69,7 +69,12 @@ Shader "Game5D/Water"
                 float f = 0.02 + 0.98 * pow(1 - saturate(dot(n, v)), 5);
                 c = lerp(c, Mirror(i.ws, reflect(-v, n), InterleavedGradientNoise(i.cs.xy, 0)), saturate(f));
                 c += l.color * l.shadowAttenuation * pow(saturate(dot(n, normalize(l.direction + v))), 500) * 5;
-                float foam = smoothstep(0.32, 0.05, edge + r.x * 0.25 + 0.06 * sin(t * 1.5 + p.x)) * _Foam; c = lerp(c, light * 0.85, foam);
+                if (_Fire > 0)
+                {   // Lava: dark crusts with bright cracks between them.
+                    float2 q = p * 0.35 + r * 0.25 + t * float2(0.012, 0.008); float crust = smoothstep(0.25, 0.62, Noise(q) * 0.7 + Noise(q * 3.1) * 0.3);
+                    c = lerp(c, lerp(_Shallow.rgb * 1.7, _Deep.rgb * 0.35, crust), _Fire);
+                }
+                float foam = smoothstep(0.32, 0.05, edge + r.x * 0.25 + 0.06 * sin(t * 1.5 + p.x)) * _Foam * (1 - _Fire); c = lerp(c, light * 0.85, foam);
                 return float4(Air(c, i.ws, i.fog), 0);
             }
             ENDHLSL

@@ -5,14 +5,14 @@ using Game5D;
 using NUnit.Framework;
 using UnityEngine;
 
-/// <summary>A bot plays both worlds through the real input, so these tests prove that they can be finished.</summary>
-public class LevelBotTests
+/// <summary>A bot plays through the real input, so these tests prove that the game can be finished.</summary>
+public partial class LevelBotTests
 {
     const float Dt = 1f / 60;
     Simulation g;
     enum Look { Forward, Back, Side }
 
-    void Play(int i) => g = new Simulation(Levels.All[i]);
+    void Play(Level l) => g = new Simulation(l);
     void Until(Func<int, MoveInput> input, Func<bool> done, int max = 3000)
     {
         for (int i = 0; i < max; i++) { if (done()) return; g.Step(Dt, input(i)); }
@@ -32,59 +32,10 @@ public class LevelBotTests
     /// <summary>Walk to and fro on one spot until the wanted hour.</summary>
     void WaitFor(float hour, bool back = false) => Until(i => { var d = new Vector2(0, i % 40 < 20 ? 1 : -1); return new MoveInput { Dir = d, Face = back ? -d : d }; },
         () => Mathf.Abs(Mathf.DeltaAngle(g.Hour * 15, hour * 15)) < 4);
-    Timeline With(string id, int option) => g.Timelines.First(t => t.Choices.TryGetValue(id, out var d) && d.Option == option);
-
-    [Test] public void Time_FollowsSpeedAndDirection()
-    {
-        Play(0); Wait(60); Assert.AreEqual(0, g.T, "standing still holds time");
-        float Run(Vector2 face, bool fast) { Play(0); float t = g.T; Wait(60, new MoveInput { Dir = new Vector2(1, 0), Face = face, Run = fast }); return g.T - t; }
-        float forward = Run(new Vector2(1, 0), false), back = Run(new Vector2(-1, 0), false), side = Run(new Vector2(0, 1), false), fast = Run(new Vector2(1, 0), true);
-        Assert.Greater(forward, 0.8f); Assert.AreEqual(-forward, back, 0.01f); Assert.AreEqual(0, side, 0.01f); Assert.Greater(fast, forward * 2.2f);
-    }
-
-    [Test] public void Choice_SplitsTheTimeline()
-    {
-        Play(0); Assert.IsFalse(g.Choose(0), "no node here");
-        var n = g.Level.Nodes[0].P; Walk(n.x + 1, n.z - 1.5f);
-        Assert.IsTrue(g.Choose(0)); Assert.AreEqual(2, g.Timelines.Count); Assert.IsNull(g.NearNode());
-        var bridge = g.Level.Boxes.First(b => b.When != null && b.Kind == Kind.Solid && b.S.x > 20);
-        Assert.IsTrue(g.Exists(bridge)); var p = g.Pos; float t = g.T;
-        Assert.IsTrue(g.Cycle()); Assert.IsFalse(g.Exists(bridge)); Assert.AreEqual(p, g.Pos); Assert.AreEqual(t, g.T);
-        Assert.IsTrue(g.Cycle()); Assert.IsTrue(g.Exists(bridge));
-    }
-
-    [Test] public void Valley_CanBeFinished()
-    {
-        Play(0);
-        // The roof, over the crates.
-        Walk(-5.5f, 14.6f); Hop(-6.5f, 14.6f); Hop(-7.9f, 14); Hop(-8.2f, 11.7f); Hop(-10.5f, 11); Walk(-13, 9); Assert.IsTrue(g.Shards.Contains(0), "roof");
-        Walk(-9, 6); Walk(-9, 3);
-        // One choice, two timelines.
-        Walk(-26, 3.5f); Assert.IsTrue(g.Choose(0)); Walk(-33, 4); Walk(-73, 4); Assert.IsTrue(g.Shards.Contains(4), "far bank"); Walk(-33, 4); Walk(-26, 3);
-        Assert.IsTrue(g.ShiftTo(With("build", 1)));
-        Walk(-18, 20); Walk(-18, 27); Hop(-21.5f, 27);
-        for (int i = 1; i < 6; i++) { float a = i * Mathf.PI / 3; Hop(-24 + 2.6f * Mathf.Cos(a), 27 + 2.6f * Mathf.Sin(a)); }
-        Hop(-24, 27); Assert.IsTrue(g.Shards.Contains(5), "tower");
-        Walk(-18, 20); Walk(0, 28); Walk(8, 37);
-        // The stones of the night.
-        WaitFor(0); for (int i = 0; i < 5; i++) Hop(8, 41.2f + i * 2.6f);
-        Hop(8, 55); Walk(8, 62, Look.Side); Assert.IsTrue(g.Shards.Contains(2), "cliff");
-        Walk(8, 47); Walk(24, 22);
-        // Low tide.
-        WaitFor(4); Walk(52, 22, Look.Side); Assert.IsTrue(g.Shards.Contains(1), "island"); Walk(24, 22, Look.Back);
-        // The crystal that runs with time.
-        Walk(2, -26); Walk(4, -40);
-        Until(_ => { var s = g.ShardAt(3); return Go(s.x, s.z, Look.Side); }, () => g.Shards.Contains(3));
-        // The fort: each timeline opens one gate.
-        Walk(18, -36); Walk(34, -40.5f); Assert.IsTrue(g.Choose(0)); Walk(36, -42); Walk(41.5f, -42); Walk(41.5f, -33.5f); Walk(50, -33.5f);
-        Assert.IsTrue(g.ShiftTo(With("gate", 1))); Walk(50, -42); Assert.IsTrue(g.Shards.Contains(6), "fort");
-        Walk(50, -33.5f); Assert.IsTrue(g.ShiftTo(With("gate", 0)));
-        Walk(41.5f, -33.5f); Walk(41.5f, -42); Walk(34, -42); Walk(2, -26); Walk(0, -8); Walk(0, 14); Assert.IsTrue(g.Won);
-    }
 
     [Test] public void Town_CanBeFinished()
     {
-        Play(1);
+        Play(Levels.Special);
         Walk(0, -34); Wait(60, new MoveInput { Dir = Vector2.up }); Assert.Less(g.Pos.z, -31, "the wall stops an ordinary body");
         Walk(0, -27, phase: true); Wait(20); Assert.IsFalse(g.Phased);
         Walk(-9, -14, phase: true); Walk(-14, -13, phase: true); Wait(20); Walk(-15.5f, -13); Assert.IsTrue(g.Shards.Contains(0), "closed house");
@@ -114,55 +65,6 @@ public class LevelBotTests
         Walk(40, -4); Walk(0, 0, phase: true); Walk(-40, -10, phase: true); Walk(-40, -34); Wait(90, new MoveInput { Dir = Vector2.left, Phase = true, Turn = 1 }); Assert.Greater(g.Pos.x, -42.2f, "only a mouse fits"); Wait(60);
         Until(_ => { var m = Go(-47.5f, -34, Look.Forward); m.Size = Simulation.Small; return m; }, () => g.Shards.Contains(9)); Wait(60, new MoveInput { Size = Simulation.Small }); Until(_ => { var m = Go(-40, -34, Look.Forward); m.Size = Simulation.Small; return m; }, () => At(-40, -34)); Wait(60); Assert.AreEqual(1, g.Size);
         Walk(0, 0, phase: true); Wait(20); Walk(0, 0); Assert.IsTrue(g.Won);
-    }
-
-    [Test] public void Valley_HasNo4DPowers()
-    {
-        Play(0); Assert.IsFalse(g.Level.Boxes.Any(b => b.Kind == Kind.Wall4));
-        Wait(120, new MoveInput { Phase = true, Turn = 1, Size = 3, Up = 1 }); Assert.AreEqual(0, g.W); Assert.AreEqual(0, g.Xw); Assert.AreEqual(1, g.Size); Assert.IsFalse((g.UseHand() == HandAct.Crystal));
-        Play(1); Assert.AreEqual(0, g.Level.Nodes.Length, "timelines belong to the regular game");
-    }
-
-    [Test] public void Water_WashesBackToTheShore()
-    {
-        Play(0); Walk(20, 14); WaitFor(15); Until(_ => Go(45, 22, Look.Side), () => g.Events.Contains(GameEvent.Splash)); g.Step(Dt, default);
-        Assert.Less(g.Pos.x, 32); Assert.Greater(g.Level.Ground.At(g.Pos.x, g.Pos.z), g.Level.HighWater);
-    }
-
-    /// <summary>Everywhere the hero could walk or make a running jump to, without bridges, towers and night stones.</summary>
-    static HashSet<(int, int)> Reachable(Level l, float water)
-    {
-        const int R = 88, Far = 9; var land = l.Ground;
-        bool Stand(int x, int z) => x * x + z * z < R * R && water - land[x, z] <= Simulation.Wade + 0.05f && land.Slope(x + 0.5f, z + 0.5f).magnitude < Simulation.MaxSlope + 0.05f;
-        var start = ((int)l.Spawn.x, (int)l.Spawn.z); var seen = new HashSet<(int, int)> { start }; var todo = new Queue<(int, int)>(); todo.Enqueue(start);
-        while (todo.Count > 0)
-        {
-            var (x, z) = todo.Dequeue(); float h = land[x, z];
-            for (int dx = -Far; dx <= Far; dx++) for (int dz = -Far; dz <= Far; dz++)
-            {
-                var to = (x + dx, z + dz); if (dx * dx + dz * dz > Far * Far || seen.Contains(to) || !Stand(to.Item1, to.Item2)) continue;
-                if (land[to.Item1, to.Item2] > h + 1.8f) continue;
-                seen.Add(to); todo.Enqueue(to);
-            }
-        }
-        return seen;
-    }
-    [Test] public void Valley_HasNoShortcuts()
-    {
-        var l = Levels.All[0]; var low = Reachable(l, -2.3f); var high = Reachable(l, l.HighWater);
-        Assert.Greater(low.Count, 9000, "the world is open");
-        Assert.IsFalse(low.Contains((-73, 4)), "far bank"); Assert.IsFalse(low.Contains((8, 62)), "cliff");
-        Assert.IsTrue(low.Contains((52, 22)), "low tide opens the bar"); Assert.IsFalse(high.Contains((52, 22)), "high tide closes it");
-    }
-
-    [Test] public void Things_StandInFreePlaces()
-    {
-        foreach (var l in Levels.All)
-        {
-            var s = new Simulation(l); s.Step(Dt, default); Assert.Less(Vector3.Distance(s.Pos, l.Spawn), 0.1f, l.Name);
-            Assert.Greater(l.Props.Count(p => p.Kind == PropKind.Tree), 100, l.Name);
-            foreach (var p in l.Props) Assert.Greater(p.P.y, p.Kind == PropKind.Tree ? l.HighWater - 0.1f : -3, l.Name + " in water");
-        }
     }
 
     [Test] public void Geometry_SlicesAndHullsAreCorrect()

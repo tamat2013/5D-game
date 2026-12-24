@@ -8,35 +8,33 @@ namespace Game5D.View
     /// <summary>Draws one simulation. This part moves things every frame; Scenery.cs builds the world, Fields.cs draws the grass.</summary>
     public partial class WorldView
     {
-        /// <summary>Boxes that exist only in some timelines. The ghost is an outline, shown while they exist in another one.</summary>
-        class Group { public System.Func<WorldState, bool> When; public Transform Solid; public GameObject Ghost; }
+        /// <summary>Boxes that exist only in some states of the world, like a door that opens at noon.</summary>
+        class Group { public System.Func<WorldState, bool> When; public int Eras; public Transform Solid; }
 
         static readonly Color Gold = new Color(1, 0.72f, 0.2f);
         readonly Simulation sim; readonly bool real = Look.Realistic;
         readonly GameObject root = new GameObject("World");
         readonly List<Group> groups = new List<Group>(); readonly List<(BoxDef def, Transform tr)> movers = new List<(BoxDef, Transform)>();
         readonly List<(Transform tr, Figure4D fig)> shards = new List<(Transform, Figure4D)>();
-        readonly List<(NodeDef def, Transform tr, Material glow)> nodes = new List<(NodeDef, Transform, Material)>(); readonly List<Light> lamps = new List<Light>();
+        readonly List<Light> lamps = new List<Light>();
         readonly HeroRig rig; readonly Figure4D hero; readonly Transform heroTr, shadowTr, portal, portalRay; Transform water;
-        readonly Material glass, glow, timelineGlow, ghostMat, heroGlow, shadowMat, portalGlow, rayMat, openRay; readonly ParticleSystem dust;
+        readonly Material glass, glow, timelineGlow, heroGlow, shadowMat, portalGlow, rayMat, openRay; readonly ParticleSystem dust;
         readonly List<Object> owned = new List<Object>();
         readonly Transform[] hands = new Transform[2]; readonly Figure4D[] hands4 = new Figure4D[2]; readonly Quaternion[] lag = { Quaternion.identity, Quaternion.identity }; readonly List<Renderer> own = new List<Renderer>(); bool eyes; float stride, reaching;
         float walk, swing; Vector3 lastPos; Quaternion facing;
-
-        public static Color ColorOf(Timeline t) => Color.HSVToRGB(Mathf.Repeat(0.53f + (t.Id - 1) * 0.618f, 1), 0.75f, 0.95f);
 
         public WorldView(Simulation sim)
         {
             this.sim = sim; Look.Autumn = sim.Level.FourD; facing = Quaternion.Euler(0, sim.Level.SpawnYaw, 0);
             glass = Resources.Load<Material>("Materials/Glass"); glow = Resources.Load<Material>("Materials/Glow");
-            timelineGlow = Glow(Color.cyan, 1); ghostMat = Glass(Color.white, 0.5f, 0.6f); heroGlow = Glow(Color.cyan, 1); portalGlow = Glow(Color.white, 1); rayMat = Glass(Gold, 0.42f, 1.6f); openRay = Glass(new Color(0.35f, 1, 0.5f), 0.5f, 1.6f);
+            timelineGlow = Glow(Color.cyan, 1); heroGlow = Glow(Color.cyan, 1); portalGlow = Glow(Color.white, 1); rayMat = Glass(Gold, 0.42f, 1.6f); openRay = Glass(new Color(0.35f, 1, 0.5f), 0.5f, 1.6f);
             Shader.SetGlobalFloat("_Shore", sim.Level.HighWater); Shader.SetGlobalFloat("_Phase", 0);
-            BuildLand(); BuildBoxes(); BuildProps(); BuildThings(); PrepareFields();
+            var dna = sim.Level.Dna; aura = dna == null ? Color.cyan : Color.HSVToRGB(Mathf.Repeat(dna.Hue + 0.5f, 1), 0.7f, 1); neon = Glow(aura, 1.3f); ember = Glow(new Color(1, 0.3f, 0.05f), 1.8f);
+            BuildLand(); BuildBoxes(); BuildProps(); BuildThings(); BuildBeasts(); BuildBoss(); PrepareFields(); Paint();
 
             var ray = new MeshKit(); ray.Ray(0.55f, 60); var rayMesh = ray.ToMesh();
             Transform Ray(Transform at, Material m) { var t = Make("Light beam", rayMesh, m).transform; t.SetParent(at, false); t.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off; return t; }
             portal = Prop("Portal", portalGlow, root.transform); portal.position = sim.Level.Portal; portalRay = Ray(portal, openRay);
-            foreach (var n in sim.Level.Nodes) { var m = Glow(Color.white, 2); var t = Prop("Node", m, root.transform); t.position = n.P; nodes.Add((n, t, m)); }
             var shardMat = Glow(new Color(1, 0.8f, 0.15f), 1.3f);
             for (int i = 0; i < sim.Level.Shards.Length; i++)
             {
@@ -81,9 +79,15 @@ namespace Game5D.View
         Transform Prop(string name, Material glowMat, Transform parent)
         {
             var holder = new GameObject(name).transform; holder.SetParent(parent, false);
-            var go = Object.Instantiate(Resources.Load<GameObject>("Models/" + (real ? "Real_" : "Toy_") + name) ?? Resources.Load<GameObject>("Models/" + name), holder);
+            var go = Object.Instantiate(Load(name), holder);
             foreach (var r in go.GetComponentsInChildren<MeshRenderer>()) r.sharedMaterials = r.sharedMaterials.Select(m => m.name == "Glow" ? glowMat : Named(m.name)).ToArray();
             return holder;
+        }
+
+        GameObject Load(string name)
+        {
+            foreach (string n in new[] { (real ? "Real_" : "Toy_") + name, name }) { var g = Resources.Load<GameObject>("Models/" + n); if (g != null) return g; }
+            Debug.LogWarning("No model " + name); return Resources.Load<GameObject>("Models/" + (real ? "Real_Rock" : "Toy_Rock"));
         }
 
         ParticleSystem Dust()
@@ -104,42 +108,34 @@ namespace Game5D.View
         // ---------- every frame ----------
         public void Refresh(float dt, Transform cam, bool first)
         {
-            var eye = cam.position; Grow(eye); foreach (var f in fields) f.Draw(eye); Eyes(dt, cam, first);
-            var color = ColorOf(sim.Current); var state = sim.State(); float night = Look.Night;
+            var eye = cam.position; RefreshAges(); Paint(); Grow(eye); foreach (var f in fields) if ((f.Eras & sim.Age) != 0) f.Draw(eye); Eyes(dt, cam, first);
+            var color = ColorOf(sim); var state = sim.State(); float night = Look.Night;
             timelineGlow.SetColor("_BaseColor", color); heroGlow.SetColor("_BaseColor", color * 1.15f);
 
             Shader.SetGlobalFloat("_Tide", sim.Water); Shader.SetGlobalFloat("_Phase", Mathf.Clamp01(sim.W / Simulation.PhaseW));
             if (water != null) water.position = Vector3.up * sim.Water;
-            foreach (var g in groups)
-            {
-                bool on = g.When(state); g.Solid.gameObject.SetActive(on);
-                var other = on ? null : sim.Timelines.FirstOrDefault(t => t != sim.Current && t.Choices.Count > 0 && g.When(new WorldState { T = sim.T, Choices = t.Choices }));
-                g.Ghost.SetActive(other != null); if (other != null) SetGlass(ghostMat, ColorOf(other), 0.5f, 0.6f);
-            }
-            foreach (var (def, tr) in movers) tr.position = sim.Center(def);
+            foreach (var g in groups) g.Solid.gameObject.SetActive((g.Eras & sim.Age) != 0 && g.When(state));
+            foreach (var (def, tr) in movers) if ((def.Eras & sim.Age) != 0) tr.position = sim.Center(def);
+            RefreshBeasts(eye); RefreshBoss(dt);
 
             for (int i = 0; i < shards.Count; i++)
             {
                 var (tr, fig) = shards[i]; bool here = !sim.Shards.Contains(i); tr.gameObject.SetActive(here); if (!here) continue;
-                tr.position = sim.ShardAt(i);
+                tr.position = sim.ShardAt(i); tr.GetChild(0).gameObject.SetActive((sim.Level.Shards[i].Eras & sim.Age) != 0);      // the beam of light shows the place in every age
                 // The visitor's crystals turn in 4D, so their slice changes shape; the others are solid 3D gems.
                 if (sim.Level.FourD) fig.Update(sim.T * 1.3f + i, sim.T * 0.9f + 0.4f, 0.16f * Mathf.Sin(sim.T * 1.7f));
                 else { fig.Update(0, 0, 0); tr.rotation = Quaternion.Euler(0, sim.T * 80, 0); }
-            }
-            foreach (var (def, tr, m) in nodes)
-            {
-                tr.gameObject.SetActive((eye - tr.position - Vector3.up).magnitude > (first ? 0.6f : 1.4f));
-                m.SetColor("_BaseColor", sim.Current.Choices.ContainsKey(def.Id) ? color * 0.8f : Color.white * 1.5f); tr.rotation = Quaternion.Euler(0, sim.T * 50, 0);
             }
             // Hidden when the camera is inside it, or it would fill the whole view.
             portal.gameObject.SetActive((eye - portal.position - Vector3.up * 1.5f).magnitude > (first ? 0.9f : 2.6f)); portalRay.gameObject.SetActive(sim.PortalOpen);
             portalGlow.SetColor("_BaseColor", sim.PortalOpen ? new Color(0.35f, 1, 0.5f) * 1.8f : new Color(0.7f, 0.72f, 0.8f) * Mathf.Lerp(1, 0.5f, night));
 
             if (named.TryGetValue("Window", out var window)) window.SetColor("_EmissionColor", new Color(1, 0.62f, 0.25f) * night * 1.6f);
+            if (named.TryGetValue("Glazing", out var panes)) panes.SetColor("_EmissionColor", (age & Era.Mask(Era.After, Era.Ruin)) != 0 ? Color.black : new Color(1, 0.72f, 0.4f) * night * 0.9f);
             foreach (var l in lamps) l.enabled = (l.transform.position - eye).sqrMagnitude < 1600;
 
             RefreshHero(dt, color);  RefreshThings(dt, cam, first);
-            dust.transform.position = sim.Pos + Vector3.up * 2; var main = dust.main; main.simulationSpeed = Mathf.Abs(sim.Rate);
+            dust.transform.position = sim.Pos + Vector3.up * 2; var main = dust.main; main.simulationSpeed = Mathf.Min(6, Mathf.Abs(sim.Rate));
         }
 
         // ---------- first person: our own hands; the body only keeps its shadow ----------

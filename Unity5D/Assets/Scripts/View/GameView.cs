@@ -16,6 +16,7 @@ namespace Game5D.View
         public bool InMenu { get; private set; } = true;
 
         WorldView world; Hud hud; Sfx sfx;
+        bool rebuild, flipQueued; float saveIn = 20;
         float yaw, pitch = 18, distance = 6.5f, inside, step; bool jumpQueued; int turn, size;
         static readonly float[] sizes = { 1, Simulation.Small, Simulation.Big };
 
@@ -27,6 +28,30 @@ namespace Game5D.View
             hud = new Hud(GetComponent<UIDocument>().rootVisualElement, this);
             Load(0); InMenu = true;
         }
+
+        // ---------- the saved game: all the universes ----------
+        static string SaveFile => System.IO.Path.Combine(Application.persistentDataPath, "universes.json");
+        static SaveData Saved()
+        {
+            try { if (System.IO.File.Exists(SaveFile)) { var d = JsonUtility.FromJson<SaveData>(System.IO.File.ReadAllText(SaveFile)); if (d?.Verses?.Count > 0) return d; } }
+            catch (System.Exception e) { Debug.LogWarning("The saved game cannot be read: " + e.Message); }
+            return null;
+        }
+        void Save()
+        {
+            saveIn = 20; if (Sim?.Verses == null || !Sim.Started && Sim.Verses.Count == 1 && Sim.Stars == 0) return;
+            try { System.IO.File.WriteAllText(SaveFile + ".new", JsonUtility.ToJson(Sim.Save())); System.IO.File.Copy(SaveFile + ".new", SaveFile, true); System.IO.File.Delete(SaveFile + ".new"); }
+            catch (System.Exception e) { Debug.LogWarning("The game was not saved: " + e.Message); }
+        }
+        void OnApplicationQuit() => Save();
+        /// <summary>Is there anything to lose? Then "new game" asks twice.</summary>
+        public bool HasProgress => Mode == 0 ? Sim.Started || Sim.Stars > 0 || Sim.Verses.Count > 1 || Mathf.Abs(Sim.T - Era.Start(Sim.Here.Dna.Start)) > 5 : System.IO.File.Exists(SaveFile);
+        public void NewGame() { Mode = 1; Sim = null; if (System.IO.File.Exists(SaveFile)) System.IO.File.Delete(SaveFile); Load(0); }
+
+        // ---------- the map of universes ----------
+        public bool MapOpen { get; private set; }
+        public void ToggleMap() { if (Sim.Verses == null) return; MapOpen = !MapOpen; if (MapOpen) hud.Map.Open(); }
+        public void Travel(int id) { MapOpen = false; Sim.Enter(id); }
 
         bool? firstPerson;
         /// <summary>First person (default) or third person. The choice is remembered.</summary>
@@ -52,11 +77,11 @@ namespace Game5D.View
 
         public void Load(int mode)
         {
-            Mode = mode; Sim = new Simulation(Levels.All[mode]); BuildWorld();
+            Save(); Mode = mode; Sim = mode == 0 ? new Simulation(Saved()) : new Simulation(Levels.Special); BuildWorld(); MapOpen = rebuild = false;
             yaw = Sim.Level.SpawnYaw; pitch = FirstPerson ? 2 : 18; InMenu = jumpQueued = false; turn = size = 0; hud.Started();
         }
         public void Again() => Load(Mode);
-        public void OpenMenu() { InMenu = true; SettingsOpen = false; }
+        public void OpenMenu() { InMenu = true; SettingsOpen = false; Save(); }
         public void Resume() => InMenu = false;
 
         void Update()
@@ -64,19 +89,21 @@ namespace Game5D.View
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
             var k = Keyboard.current;
             if (k != null) Keys(k);
-            bool playing = !InMenu && !Sim.Won;
+            if (rebuild) { rebuild = false; BuildWorld(); dt = 0.02f; }
+            bool playing = !InMenu && !Sim.Won && !MapOpen; if (!InMenu) Sim.Background(dt); if (playing && (saveIn -= dt) < 0) Save();
 
             if (playing)
             {
                 var input = k != null ? ReadMove(k) : new MoveInput { Face = Ahead };
                 int steps = Mathf.Max(1, Mathf.CeilToInt(dt * 60 - 0.01f));
-                for (int i = 0; i < steps; i++) { Sim.Step(dt / steps, input); input.Jump = false; }
-                jumpQueued = false;
+                for (int i = 0; i < steps; i++) { Sim.Step(dt / steps, input); input.Jump = input.Flip = false; }
+                jumpQueued = flipQueued = false;
             }
             while (Sim.Events.Count > 0) Handle(Sim.Events.Dequeue());
 
             FitResolution();
-            Look.Day(Sun, Sim.Hour); Look.Sky(WorldView.ColorOf(Sim.Current), Mathf.Clamp01(Sim.W / Simulation.MaxW), Sim.T, dt);
+            if (rebuild) { hud.Refresh(dt); return; }      // the flash covers the screen; the new world is built in the next frame
+            Look.Day(Sun, Sim.Hour, Sim.Verses == null ? 0 : Mathf.InverseLerp(9, 20, Mathf.Abs(Sim.Rate))); Look.Sky(WorldView.ColorOf(Sim), Mathf.Clamp01(Sim.W / Simulation.MaxW), Sim.T, dt);
             MoveCamera(playing, dt);
             world.Refresh(dt, Cam.transform, inside > 0.8f);
             hud.Refresh(dt);
@@ -104,16 +131,19 @@ namespace Game5D.View
         void Handle(GameEvent e)
         {
             sfx.Play(e); hud.OnEvent(e); if (e == GameEvent.Reach) world.ReachOut(); if (e == GameEvent.Press) world.Press();
+            if (e == GameEvent.Hit || e == GameEvent.BossDown || e == GameEvent.Hurt) world.Shake();
+            if (e == GameEvent.Shift) { rebuild = true; yaw = Sim.Pos == Sim.Level.Spawn ? Sim.Level.SpawnYaw : yaw; Save(); }
             if (e == GameEvent.Win) { PlayerPrefs.SetInt("finished" + Mode, 1); PlayerPrefs.Save(); }
         }
 
         // Physical key positions are used, so the game also works with a Hebrew keyboard layout.
         void Keys(Keyboard k)
         {
-            if (k.escapeKey.wasPressedThisFrame) { if (InMenu && SettingsOpen) SettingsOpen = false; else InMenu = !InMenu; }
+            if (k.escapeKey.wasPressedThisFrame) { if (MapOpen) MapOpen = false; else if (InMenu && SettingsOpen) SettingsOpen = false; else if (InMenu) InMenu = false; else OpenMenu(); }
             if (InMenu || Sim.Won) return;
+            if (k.tKey.wasPressedThisFrame) ToggleMap(); if (MapOpen) return;
             if (k.vKey.wasPressedThisFrame) ToggleView();
-            if (k.spaceKey.wasPressedThisFrame) jumpQueued = true;
+            if (k.spaceKey.wasPressedThisFrame) { jumpQueued = true; flipQueued = !Sim.Grounded; }
             if (Sim.Level.FourD)
             {
                 if (k.fKey.wasPressedThisFrame) Sim.UseHand();
@@ -121,9 +151,9 @@ namespace Game5D.View
                 if (k.qKey.wasPressedThisFrame) size = (size + 1) % sizes.Length;
                 return;
             }
-            if (k.tKey.wasPressedThisFrame) Sim.Cycle();
-            if (k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame) Sim.Choose(0);
+                        if (k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame) Sim.Choose(0);
             if (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame) Sim.Choose(1);
+            if (k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame) Sim.Choose(2);
         }
 
         Vector2 Ahead => new Vector2(Mathf.Sin(yaw * Mathf.Deg2Rad), Mathf.Cos(yaw * Mathf.Deg2Rad));
@@ -132,7 +162,7 @@ namespace Game5D.View
             float f = Axis(k.wKey, k.upArrowKey) - Axis(k.sKey, k.downArrowKey), r = Axis(k.dKey, k.rightArrowKey) - Axis(k.aKey, k.leftArrowKey); var a = Ahead; bool shift = k.leftShiftKey.isPressed || k.rightShiftKey.isPressed, four = Sim.Level.FourD; if (Sim.Mirrored) r = -r;
             // Outside the 3D world the visitor flies where they look.
             float up = four ? Mathf.Sin((FirstPerson ? -pitch : 12 - pitch) * Mathf.Deg2Rad) * f + Axis(k.spaceKey) : 0;
-            return new MoveInput { Dir = Vector2.ClampMagnitude(new Vector2(a.x * f + a.y * r, a.y * f - a.x * r), 1), Face = a, Jump = jumpQueued || k.spaceKey.isPressed, Run = shift && !four, Phase = shift, Up = up, Turn = turn, Size = sizes[size] };
+            return new MoveInput { Dir = Vector2.ClampMagnitude(new Vector2(a.x * f + a.y * r, a.y * f - a.x * r), 1), Face = a, Jump = jumpQueued || k.spaceKey.isPressed, Hold = k.spaceKey.isPressed, Flip = flipQueued, Run = shift && !four, Phase = shift, Up = up, Turn = turn, Size = sizes[size] };
         }
         static float Axis(params UnityEngine.InputSystem.Controls.KeyControl[] keys) { foreach (var k in keys) if (k.isPressed) return 1; return 0; }
 

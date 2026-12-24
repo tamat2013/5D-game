@@ -32,6 +32,11 @@ namespace Game5D.View
             clips[GameEvent.Reach] = Make("reach", 0.3f, t => Tau(420 - 500 * t, t) * 0.25f); clips[GameEvent.Press] = Make("press", 0.6f, t => (Tau(392, t) + Tau(523, t) * (t > 0.12f ? 1 : 0)) * 0.2f);
             clips[GameEvent.Phase] = Make("phase", 0.5f, t => (Tau(180 + 500 * t, t) + Tau(270 + 750 * t, t)) * 0.14f);
             var noise = new System.Random(3); float low = 0; clips[GameEvent.Splash] = Make("splash", 0.6f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.35f; return low * 0.5f; });
+            clips[GameEvent.Hurt] = Make("hurt", 0.35f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.2f; return low * 0.6f + Tau(170 - 200 * t, t) * 0.3f; });
+            clips[GameEvent.Hit] = Make("hit", 0.6f, t => (Tau(180 - 120 * t, t) + Tau(700 + 600 * t, t) * 0.6f) * 0.3f); clips[GameEvent.Flip] = Make("flip", 0.55f, t => (Tau(330, t) + Tau(495, t) * (t > 0.1f ? 1 : 0) + Tau(248, t) * (t > 0.2f ? 1 : 0)) * 0.13f);
+            clips[GameEvent.BossDown] = Make("boss", 2.2f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.06f; return low * 1.4f + (Tau(262, t) + Tau(330, t) * (t > 0.3f ? 1 : 0) + Tau(392, t) * (t > 0.6f ? 1 : 0) + Tau(523, t) * (t > 0.9f ? 1 : 0)) * 0.14f; });
+            clips[GameEvent.Doom] = Make("doom", 2.6f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.04f; return low * 2.2f + Tau(70 - 12 * t, t) * 0.35f; });
+            clips[GameEvent.Power] = Make("power", 1.2f, t => (Tau(392, t) + Tau(587, t) * (t > 0.12f ? 1 : 0) + Tau(784, t) * (t > 0.24f ? 1 : 0) + Tau(1175, t) * (t > 0.36f ? 1 : 0)) * 0.15f);
             clips[GameEvent.Win] = Make("win", 1.6f, t => (Tau(523, t) + Tau(659, t) * (t > 0.15f ? 1 : 0) + Tau(784, t) * (t > 0.3f ? 1 : 0) + Tau(1047, t) * (t > 0.45f ? 1 : 0)) * 0.16f);
         }
 
@@ -50,7 +55,7 @@ namespace Game5D.View
         public void Tick(bool playing, float rate)
         {
             music.volume = Mathf.MoveTowards(music.volume, playing ? 0.3f : 0.15f, Time.deltaTime);
-            music.pitch = Mathf.Lerp(music.pitch, playing ? rate : 0.8f, 1 - Mathf.Exp(-6 * Time.deltaTime));
+            music.pitch = Mathf.Lerp(music.pitch, playing ? Mathf.Clamp(rate, -2, 2) : 0.8f, 1 - Mathf.Exp(-6 * Time.deltaTime));
         }
     }
 }

@@ -5,20 +5,12 @@ using UnityEngine;
 
 namespace Game5D
 {
-    public struct Decision { public int Option; public float T; }
-
-    public class Timeline
-    {
-        public int Id, Parent; public float ForkT;      // Parent 0 = root
-        public Dictionary<string, Decision> Choices = new Dictionary<string, Decision>();
-    }
-
     public struct Box { public BoxDef Def; public Vector3 P, H; }
     /// <summary>Dir is world (x, z). Face is where the hero looks: it decides which way time runs.</summary>
-    public struct MoveInput { public Vector2 Dir, Face; public bool Jump, Run, Phase; public float Up, Size; public int Turn; }
-    public enum GameEvent { Jump, Fork, Shift, Splash, Shard, Win, Reach, Phase, Press }
+    public struct MoveInput { public Vector2 Dir, Face; public bool Jump, Hold, Flip, Run, Phase; public float Up, Size; public int Turn; }
+    public enum GameEvent { Jump, Fork, Shift, Splash, Shard, Win, Reach, Phase, Press, Flip, Hit, Hurt, BossDown, Doom, Power }
 
-    /// <summary>All game rules, without rendering. The world is a pure function of world time and of the choices made.</summary>
+    /// <summary>All game rules, without rendering. The world is a pure function of world time and of the Dna of the universe.</summary>
     public partial class Simulation
     {
         public const float Speed = 6, RunSpeed = 10.2f, JumpSpeed = 8.5f, G = 22, PhaseW = 0.7f, MaxW = 1.4f,
@@ -26,24 +18,24 @@ namespace Game5D
         public static readonly Vector4 Body = new Vector4(0.4f, 0.9f, 0.25f, 0.1f);    // half sizes
         const float Eps = 1e-3f;
 
-        public readonly Level Level;
+        public Level Level { get; private set; }
         public Vector3 Pos, Vel;
         public float T, Rate, Xw, W;
         public bool Grounded, Started, Won;
         public readonly HashSet<int> Shards = new HashSet<int>();
-        public readonly List<Timeline> Timelines = new List<Timeline>();
-        public Timeline Current;
         public readonly Queue<GameEvent> Events = new Queue<GameEvent>();
 
         readonly List<Box> near = new List<Box>();
         BoxDef floor; Vector3 lastSafe;
 
-        public Simulation(Level level) { Level = level; Pos = lastSafe = level.Spawn; Current = Add(new Timeline()); StartVisitor(); }
+        public Simulation(Level level) { Level = level; Pos = lastSafe = level.Spawn; StartVisitor(); }
 
         public bool Phased => W > PhaseW;
         public float Hour => Level.Hour(T);
         public float Water => Level.Water(T);
-        public bool PortalOpen => Shards.Count == Level.Shards.Length;
+        public bool PortalOpen => Shards.Count == Level.Shards.Length && !(Verses != null && BossAlive);
+        /// <summary>The age of this universe right now, as a bit.</summary>
+        public int Age => Verses == null ? Era.All : 1 << Era.At(T, Here.End);
         public Vector3 ShardAt(int i) => Level.Shards[i].At(T);
 
         // ---------- body ----------
@@ -53,18 +45,18 @@ namespace Game5D
         // While turning, the slice is for a moment wider than the body: without the limit a wall beside the hero would stop the turn.
         static float RadiusAt(float xw) => Mathf.Min(Math4D.SliceExtent(Body, new Vector4(1, 0, 0, 0), 0, 0), Math4D.SliceExtent(Body, new Vector4(1, 0, 0, 0), xw, 0));
 
-        // ---------- the world as a function of (time, timeline) ----------
-        public WorldState State() => new WorldState { T = T, Choices = Current.Choices, Flags = Flags };
-        public bool Exists(BoxDef d) => d.When == null || d.When(State());
+        // ---------- the world as a function of (time, universe) ----------
+        public WorldState State() => new WorldState { T = T, Flags = Flags };
+        public bool Exists(BoxDef d) => (d.Eras & Age) != 0 && (d.When == null || d.When(State()));
         public Vector3 Center(BoxDef d) => d.Move == null ? d.P : d.P + d.Move(T);
 
         /// <summary>Every box that exists now and is close to p.</summary>
         public List<Box> Near(Vector3 p, float reach = 3)
         {
-            near.Clear();
+            near.Clear(); int age = Age;
             foreach (var d in Level.Boxes)
             {
-                if (d.Kind == Kind.Decor) continue;
+                if (d.Kind == Kind.Decor || (d.Eras & age) == 0) continue;
                 var c = Center(d); var h = d.S / 2;
                 if (Mathf.Abs(c.x - p.x) < h.x + reach && Mathf.Abs(c.z - p.z) < h.z + reach && Exists(d)) near.Add(new Box { Def = d, P = c, H = h });
             }
@@ -82,36 +74,6 @@ namespace Game5D
             foreach (var b in boxes) if (Blocks(b) && Overlaps(b, p, r, tall)) return true;
             return false;
         }
-
-        // ---------- fifth dimension ----------
-        Timeline Add(Timeline tl) { tl.Id = Timelines.Count + 1; Timelines.Add(tl); return tl; }
-
-        public NodeDef NearNode() => Level.Nodes.FirstOrDefault(n => !Current.Choices.ContainsKey(n.Id) &&
-            new Vector2(Pos.x - n.P.x, Pos.z - n.P.z).magnitude < 3.2f && Mathf.Abs(Pos.y - n.P.y) < 2);
-
-        /// <summary>Many worlds: the choice is made here, and every other option happens in its own new timeline.</summary>
-        public bool Choose(int option)
-        {
-            var node = NearNode();
-            if (node == null || Won || option < 0 || option >= node.Options.Length) return false;
-            for (int i = 0; i < node.Options.Length; i++)
-                if (i != option) Add(new Timeline { Parent = Current.Id, ForkT = T,
-                    Choices = new Dictionary<string, Decision>(Current.Choices) { [node.Id] = new Decision { Option = i, T = T } } });
-            Current.Choices[node.Id] = new Decision { Option = option, T = T };
-            AfterJump(); Events.Enqueue(GameEvent.Fork);
-            return true;
-        }
-
-        /// <summary>Move along the fifth dimension: same place, same time, another timeline.</summary>
-        public bool ShiftTo(Timeline target)
-        {
-            if (target == null || target == Current || Won) return false;
-            Current = target; AfterJump(); Events.Enqueue(GameEvent.Shift);
-            return true;
-        }
-        public bool Cycle() => ShiftTo(Timelines[(Timelines.IndexOf(Current) + 1) % Timelines.Count]);
-
-        void AfterJump() { floor = null; Eject(); }
 
         /// <summary>Something appeared around us: step out to the nearest free place.</summary>
         void Eject()
@@ -145,16 +107,17 @@ namespace Game5D
             if (input.Dir != Vector2.zero || input.Jump || input.Phase) Started = true;
             var boxes = Near(Pos);
             if (Level.FourD) Visit(dt, input, boxes);
+            if (stun > 0) { stun -= dt; input.Dir = Vector2.zero; input.Jump = false; }
 
-            var want = Vector2.ClampMagnitude(input.Dir, 1) * (Level.FourD ? Speed * Mathf.Pow(Size, 0.45f) : input.Run ? RunSpeed : Speed);
-            var flat = Vector2.MoveTowards(new Vector2(Vel.x, Vel.z), want, (Grounded || Phased ? 70 : 35) * dt);
+            var want = Vector2.ClampMagnitude(input.Dir, 1) * (Level.FourD ? Speed * Mathf.Pow(Size, 0.45f) : input.Run ? RunSpeed * Legs : Speed * Mathf.Sqrt(Legs));
+            var flat = Vector2.MoveTowards(new Vector2(Vel.x, Vel.z), want, (stun > 0 ? 6 : Grounded || Phased ? 70 : 35) * dt);
             Vel.x = flat.x; Vel.z = flat.y;
             bool jumped = false, stood = Grounded;
             if (Phased) Vel.y = Pos.y > Ceiling ? -2 : Mathf.Clamp(input.Up, -1, 1) * Speed * Mathf.Pow(Size, 0.45f);     // above the drawing there is nothing to fall in
             else
             {
-                if (input.Jump && Grounded) { Vel.y = JumpSpeed * Mathf.Sqrt(Size); jumped = true; Events.Enqueue(GameEvent.Jump); }
-                Vel.y = Mathf.Max(-30, Vel.y - G * dt);
+                if (input.Jump && Grounded) { Vel.y = JumpSpeed * Leap * Mathf.Sqrt(Size); jumped = true; Events.Enqueue(GameEvent.Jump); }
+                Vel.y = Mathf.Max(input.Hold && Has(Power.Glide) ? -2.4f : -30, Vel.y - Pull * dt);
             }
 
             var before = Pos;
@@ -164,9 +127,9 @@ namespace Game5D
             Land(dt, stood && !jumped);
 
             var moved = new Vector2(Pos.x - before.x, Pos.z - before.z) / dt;
-            Rate = Level.FourD ? (Started ? 1 : 0) : RateOf(Vector2.ClampMagnitude(moved, RunSpeed), input.Face);
-            float oldT = T; T += Rate * dt;
-            if (!Phased) { if (T != oldT) FollowWorld(oldT); Touch(); if (Level.FourD) PressPlate(); }
+            float oldT = T;
+            if (Level.FourD) { Rate = Started ? 1 : 0; T += Rate * dt; } else RunTime(dt, moved, Pos.y - before.y, input);
+            if (!Phased) { if (T != oldT) FollowWorld(oldT); Touch(); if (Level.FourD) PressPlate(); else { Fight(dt, Mathf.Abs(T - oldT) > 1e-5f); if (AtGate) Gate(); } }
 
             if (Water - Level.Ground.At(Pos.x, Pos.z) > Wade && Pos.y < Water - Wade)
             { Pos = lastSafe; Vel = Vector3.zero; Grounded = false; Events.Enqueue(GameEvent.Splash); }
@@ -247,10 +210,10 @@ namespace Game5D
         {
             for (int i = 0; i < Level.Shards.Length; i++)
             {
-                if (Shards.Contains(i) || Vector3.Distance(Pos + Vector3.up * (0.39f * Tall), ShardAt(i)) > TouchRange * Mathf.Max(1, Size * 0.8f) || Closed(ShardAt(i))) continue;
-                Shards.Add(i); Events.Enqueue(GameEvent.Shard);
+                if (Shards.Contains(i) || (Level.Shards[i].Eras & Age) == 0 || Vector3.Distance(Pos + Vector3.up * (0.39f * Tall), ShardAt(i)) > TouchRange * Mathf.Max(1, Size * 0.8f) || Closed(ShardAt(i))) continue;
+                Shards.Add(i); Events.Enqueue(GameEvent.Shard); if (Verses != null) { Here.Found.Add(i); Stars++; if (Array.IndexOf(Price, Stars) >= 0) Events.Enqueue(GameEvent.Power); }
             }
-            if (PortalOpen && Vector3.Distance(Pos, Level.Portal) < 1.5f) { Won = true; Events.Enqueue(GameEvent.Win); }
+            if (Verses == null && PortalOpen && Vector3.Distance(Pos, Level.Portal) < 1.5f) { Won = true; Events.Enqueue(GameEvent.Win); }
         }
         /// <summary>A crystal inside a closed box, or on the other side of a wall, cannot be touched.</summary>
         bool Closed(Vector3 p)

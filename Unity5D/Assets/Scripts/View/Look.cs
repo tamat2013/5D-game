@@ -34,7 +34,8 @@ namespace Game5D.View
             ["Skin"] = Toy(0.96f, 0.76f, 0.65f, 0.45f, scale: 5, bump: 0.12f), ["Coat"] = Toy(0.13f, 0.5f, 0.58f, 0.8f, "Cloth", 9, 0.6f), ["Lining"] = Toy(0.98f, 0.62f, 0.3f, 1, "Knit", 9, 0.8f), ["Scarf"] = Toy(1, 0.86f, 0.45f, 1, "Knit", 6, 1), ["Shorts"] = Toy(0.7f, 0.62f, 0.5f, 0.8f, "Cloth", 9, 0.6f), ["Hair"] = Toy(0.4f, 0.24f, 0.16f, 0.55f, "Grain", 6, 0.8f),
             ["Eye"] = Toy(1, 1, 1, 0.92f, bump: 0), ["Iris"] = Toy(0.25f, 0.6f, 0.45f, 0.92f, bump: 0), ["Mouth"] = Toy(0.62f, 0.25f, 0.24f), ["Leather"] = Toy(0.52f, 0.33f, 0.22f, 0.5f, scale: 7, bump: 0.8f), ["Sole"] = Toy(0.2f, 0.2f, 0.23f, 0.35f),
             ["Base"] = Toy(0.8f, 0.76f, 0.71f, 0.45f, scale: 1, bump: 0.8f), ["TileA"] = Toy(0.93f, 0.88f, 0.82f, 0.62f, "Hex", 0.28f, 1), ["TileB"] = Toy(0.9f, 0.86f, 0.8f, 0.55f, scale: 1.3f, bump: 0.6f), ["LiftA"] = Toy(0.86f, 0.62f, 0.41f, 0.55f, "Grain", 0.9f, 0.6f), ["LiftB"] = Toy(0.78f, 0.53f, 0.34f, 0.55f, "Grain", 0.9f, 0.6f),
-            ["Wall4"] = Toy(0.6f, 0.44f, 0.86f, 0.6f, scale: 1, bump: 0.7f), ["Gold"] = Toy(1, 0.78f, 0.36f, 0.8f, scale: 4, bump: 0.15f, metal: 0.85f), ["Suit4"] = Toy(0.52f, 0.38f, 0.86f, 0.62f, scale: 4), ["Skin4"] = Toy(0.98f, 0.7f, 0.82f, 0.55f, scale: 4) };
+            ["Wall4"] = Toy(0.6f, 0.44f, 0.86f, 0.6f, scale: 1, bump: 0.7f), ["Gold"] = Toy(1, 0.78f, 0.36f, 0.8f, scale: 4, bump: 0.15f, metal: 0.85f), ["Steel"] = Toy(0.74f, 0.79f, 0.86f, 0.72f, scale: 1.5f, bump: 0.15f, metal: 0.45f), ["Glazing"] = Toy(0.16f, 0.26f, 0.38f, 0.95f, bump: 0), ["Bricks"] = Toy(0.78f, 0.42f, 0.33f, 0.4f, scale: 1.6f, bump: 0.7f), ["Concrete"] = Toy(0.72f, 0.72f, 0.72f, 0.35f, scale: 0.8f, bump: 0.8f), ["Mud"] = Toy(0.85f, 0.66f, 0.44f, 0.35f, scale: 1, bump: 0.9f), ["Marble"] = Toy(0.95f, 0.93f, 0.9f, 0.75f, scale: 0.8f, bump: 0.2f), ["Burnt"] = Toy(0.16f, 0.14f, 0.15f, 0.35f, scale: 1, bump: 1), ["BossSkin"] = Toy(0.6f, 0.6f, 0.64f),
+            ["Ice"] = Toy(0.68f, 0.88f, 0.98f, 0.92f, scale: 0.7f, bump: 0.4f), ["Gem"] = Toy(0.62f, 0.5f, 0.98f, 0.95f, scale: 0.8f, bump: 0.15f), ["Coral"] = Toy(1, 0.52f, 0.46f, 0.5f, scale: 1.6f, bump: 1), ["CoralB"] = Toy(1, 0.74f, 0.42f, 0.5f, scale: 1.6f, bump: 1), ["Bark"] = Toy(0.5f, 0.35f, 0.25f, 0.4f, "Grain", 0.9f, 0.8f), ["Mush"] = Toy(0.95f, 0.88f, 0.78f, 0.6f, scale: 1, bump: 0.4f), ["Cap"] = Toy(0.86f, 0.24f, 0.26f, 0.8f, scale: 1, bump: 0.2f), ["Spots"] = Toy(1, 0.95f, 0.88f, 0.6f, scale: 2, bump: 0.3f), ["Cactus"] = Toy(0.32f, 0.62f, 0.34f, 0.5f, scale: 2, bump: 0.5f), ["Snow"] = Toy(0.95f, 0.97f, 1, 0.5f, scale: 1, bump: 0.5f), ["Tent"] = Toy(0.8f, 0.62f, 0.42f, 0.35f, scale: 3, bump: 0.6f), ["Cloth"] = Toy(0.82f, 0.42f, 0.24f, 0.4f, scale: 3, bump: 0.6f), ["Straw"] = Toy(0.86f, 0.7f, 0.36f, 0.4f, "Grain", 2, 1), ["Hide"] = Toy(0.36f, 0.62f, 0.36f, 0.6f, scale: 3, bump: 0.8f), ["HideB"] = Toy(0.93f, 0.86f, 0.6f, 0.55f, scale: 3, bump: 0.5f), ["Fur"] = Toy(0.5f, 0.32f, 0.22f, 0.9f, "Knit", 1.6f, 1), ["Bone"] = Toy(0.98f, 0.94f, 0.84f, 0.7f, scale: 2, bump: 0.2f), ["Feather"] = Toy(0.95f, 0.95f, 0.98f, 0.5f, scale: 3, bump: 0.4f), ["Suit4"] = Toy(0.52f, 0.38f, 0.86f, 0.62f, scale: 4), ["Skin4"] = Toy(0.98f, 0.7f, 0.82f, 0.55f, scale: 4) };
         static readonly Dictionary<string, Mat> real = new Dictionary<string, Mat> {
             ["Bark"] = Real("Bark", 0.7f, 2.2f, 2.1f, 2), ["Leaves"] = Leaves("Leaves", 1.25f, 1.25f, 1.1f), ["Fern"] = Leaves("FernLeaves", 1.7f, 1.55f, 1.3f), ["Ivy"] = Leaves("Leaves", 0.85f, 1, 0.9f), ["Needles"] = Leaves("Needles", 2, 2, 1.7f), ["Blossom"] = Leaves("Leaves", 2.7f, 1, 0.9f),
             ["Rock"] = Real("Rock", 0.45f, 1.9f, 1.85f, 1.75f), ["Paving"] = Real("Paving", 0.42f, 1.5f, 1.45f, 1.35f), ["Plaster"] = Real("Plaster", 0.6f, 2, 1.9f, 1.7f), ["Tiles"] = Real("Tiles", 0.55f, 1.6f, 1.5f, 1.5f), ["Planks"] = Real("Planks", 0.7f, 1.5f, 1.5f, 1.5f), ["Wood"] = Real("Planks", 0.9f, 0.9f, 0.85f, 0.8f), ["Shutter"] = Real("Plaster", 0.9f, 0.35f, 0.75f, 0.7f),
@@ -42,12 +43,15 @@ namespace Game5D.View
             ["Jacket"] = Real("Cloth", 4, 1.7f, 0.62f, 0.3f), ["Trousers"] = Real("Cloth", 5, 0.55f, 0.58f, 0.62f), ["Leather"] = Real("Cloth", 7, 0.6f, 0.38f, 0.25f), ["Pack"] = Real("Cloth", 6, 0.6f, 0.8f, 0.55f), ["Roll"] = Real("Cloth", 6, 1.3f, 1.2f, 0.9f), ["Wool"] = Real("Cloth", 9, 0.35f, 0.5f, 0.85f), ["Scarf"] = Real("Cloth", 9, 1.6f, 1.25f, 0.45f),
             ["Stem"] = Plain(0.25f, 0.42f, 0.15f, 0.3f), ["Petal"] = Plain(0.95f, 0.95f, 0.92f, 0.3f), ["Yellow"] = Plain(0.95f, 0.72f, 0.12f, 0.3f), ["Grass"] = Plain(0.3f, 0.42f, 0.15f, 0.2f), ["Dirt"] = Plain(0.35f, 0.25f, 0.17f, 0.1f),
             ["Base"] = Real("Rock", 0.4f, 1.7f, 1.6f, 1.5f), ["TileA"] = Real("Paving", 0.42f, 1.55f, 1.5f, 1.4f), ["TileB"] = Real("Paving", 0.42f, 1.3f, 1.27f, 1.22f), ["LiftA"] = Real("Planks", 0.7f, 1.7f, 1.6f, 1.5f), ["LiftB"] = Real("Planks", 0.7f, 1.4f, 1.35f, 1.3f),
-            ["Blade"] = Plain(0.46f, 0.56f, 0.2f, 0.25f), ["Wall4"] = Real("Rock", 0.4f, 1.6f, 1.2f, 2.2f), ["Gold"] = Plain(1, 0.76f, 0.34f, 0.85f, 1), ["Suit4"] = Plain(0.42f, 0.3f, 0.72f, 0.7f, 0.3f), ["Skin4"] = Plain(0.86f, 0.62f, 0.7f, 0.7f, 0.2f) };
+            ["Blade"] = Plain(0.46f, 0.56f, 0.2f, 0.25f), ["Wall4"] = Real("Rock", 0.4f, 1.6f, 1.2f, 2.2f), ["Gold"] = Plain(1, 0.76f, 0.34f, 0.85f, 1), ["Steel"] = Plain(0.52f, 0.55f, 0.58f, 0.72f, 0.95f), ["Glazing"] = Plain(0.03f, 0.05f, 0.07f, 0.97f), ["Bricks"] = Real("Paving", 0.9f, 1.7f, 0.85f, 0.65f), ["Concrete"] = Real("Plaster", 0.35f, 1.25f, 1.25f, 1.25f), ["Mud"] = Real("Plaster", 0.5f, 1.9f, 1.4f, 0.95f), ["Marble"] = Real("Plaster", 0.25f, 2.6f, 2.55f, 2.45f, 1), ["Burnt"] = Real("Rock", 0.5f, 0.32f, 0.29f, 0.28f), ["BossSkin"] = Real("Rock", 0.6f, 1.8f, 1.8f, 1.8f),
+            ["Ice"] = Plain(0.6f, 0.82f, 0.92f, 0.93f), ["Gem"] = Plain(0.42f, 0.32f, 0.85f, 0.95f, 0.3f), ["Coral"] = Real("Rock", 0.8f, 3.2f, 1.45f, 1.25f), ["CoralB"] = Real("Rock", 0.8f, 3.1f, 2.1f, 1.1f), ["Mush"] = Real("Plaster", 0.5f, 2.1f, 1.85f, 1.5f), ["Cap"] = Plain(0.6f, 0.08f, 0.06f, 0.75f), ["Spots"] = Plain(0.9f, 0.86f, 0.78f, 0.35f), ["Cactus"] = Real("Bark", 0.8f, 1, 1.9f, 0.9f), ["Snow"] = Plain(0.88f, 0.91f, 0.96f, 0.35f), ["Tent"] = Real("Cloth", 1.6f, 1.75f, 1.25f, 0.8f), ["Cloth"] = Real("Cloth", 4, 1.7f, 0.8f, 0.45f), ["Straw"] = Real("Bark", 1.2f, 3.4f, 2.6f, 1.4f), ["Hide"] = Real("Rock", 1.3f, 0.95f, 1.15f, 0.65f), ["HideB"] = Real("Rock", 1.3f, 2.1f, 1.8f, 1.2f), ["Hair"] = Real("Bark", 3.5f, 0.7f, 0.45f, 0.32f), ["Fur"] = Real("Bark", 1.4f, 1.5f, 0.95f, 0.65f), ["Bone"] = Plain(0.82f, 0.77f, 0.66f, 0.5f), ["Feather"] = Plain(0.78f, 0.78f, 0.8f, 0.3f), ["LeafB"] = Plain(0.3f, 0.45f, 0.14f, 0.4f), ["Leaf"] = Plain(0.2f, 0.34f, 0.1f, 0.4f), ["LeafDark"] = Plain(0.1f, 0.2f, 0.07f, 0.35f), ["Pine"] = Plain(0.09f, 0.2f, 0.11f, 0.3f), ["PineB"] = Plain(0.13f, 0.26f, 0.13f, 0.3f), ["PineDark"] = Plain(0.05f, 0.12f, 0.07f, 0.3f), ["Eye"] = Plain(0.9f, 0.9f, 0.9f, 0.9f), ["Suit4"] = Plain(0.42f, 0.3f, 0.72f, 0.7f, 0.3f), ["Skin4"] = Plain(0.86f, 0.62f, 0.7f, 0.7f, 0.2f) };
 
         /// <summary>The second map has autumn colours, so it never looks like the first one.</summary>
         public static bool Autumn;
         static readonly Dictionary<string, Color> autumnToy = new Dictionary<string, Color> { ["Leaf"] = Rgb(0.9f, 0.46f, 0.13f), ["LeafB"] = Rgb(0.98f, 0.66f, 0.2f), ["LeafDark"] = Rgb(0.58f, 0.22f, 0.12f), ["Pine"] = Rgb(0.44f, 0.32f, 0.66f), ["PineB"] = Rgb(0.6f, 0.45f, 0.8f), ["PineDark"] = Rgb(0.24f, 0.17f, 0.4f), ["Blade"] = Rgb(0.92f, 0.72f, 0.28f), ["Roof"] = Rgb(0.3f, 0.36f, 0.62f), ["RoofB"] = Rgb(0.38f, 0.45f, 0.72f) };
         static readonly Dictionary<string, Color> autumnReal = new Dictionary<string, Color> { ["Leaves"] = Rgb(2.7f, 1.15f, 0.45f), ["Ivy"] = Rgb(2.2f, 0.7f, 0.4f), ["Fern"] = Rgb(2.3f, 1.3f, 0.6f), ["Needles"] = Rgb(2.1f, 1.7f, 1.1f), ["Blossom"] = Rgb(2.6f, 1.7f, 0.5f), ["Blade"] = Rgb(0.7f, 0.52f, 0.22f) };
+        /// <summary>The colour a material has before a mood paints it.</summary>
+        public static Color Base(string name) => (Realistic ? real : toy)[name].C;
         public static float GrassReach => Realistic ? 34 : 28;
         public static Material Make(string name)
         {
@@ -79,6 +83,14 @@ namespace Game5D.View
             }
             return m;
         }
+        public enum Soil { Meadow, Sand, Rock }
+        /// <summary>Which realistic texture covers the land now.</summary>
+        public static Soil Ground(Dna d, float t, float end)
+        {
+            int era = Era.At(t, end); if (era == Era.Dawn || era == Era.Ruin || d.Biome == Dna.Volcano) return Soil.Rock;
+            return d.Biome == Dna.Desert || d.Biome == Dna.Ice || d.Biome == Dna.Coral || d.Biome == Dna.Crystal ? Soil.Sand : Soil.Meadow;
+        }
+        public static void Lay(Material land, Soil s) { string n = s.ToString(); if (land.GetTexture("_BaseMap").name == n) return; land.SetTexture("_BaseMap", Tex(n)); land.SetTexture("_NormalMap", Tex(n + "_N")); }
         public static Material Water()
         {
             var m = new Material(Resources.Load<Material>("Materials/Water")); m.SetTexture("_NormalMap", Tex("Ripples_N"));
@@ -91,6 +103,8 @@ namespace Game5D.View
         static Material sky; static Color horizon, tint;
         /// <summary>0 = day, 1 = night.</summary>
         public static float Night { get; private set; }
+        /// <summary>The colour of the air of this universe, and in alpha how strong it is.</summary>
+        public static Color Air;
         /// <summary>The parts of the light that do not depend on the hour. Call after a style change or a new map.</summary>
         public static void Light(Light sun, float hour)
         {
@@ -101,9 +115,10 @@ namespace Game5D.View
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight; Day(sun, 13); DynamicGI.UpdateEnvironment(); Day(sun, hour);
         }
         /// <summary>Every frame: the sun, the moon and all colours of the sky follow the hour of the game's time.</summary>
-        public static void Day(Light sun, float hour)
+        /// <param name="calm">When time runs very fast the light stays in the middle of the day, so nothing flickers.</param>
+        public static void Day(Light sun, float hour, float calm = 0)
         {
-            float a = (hour - 6) / 12 * Mathf.PI; var up = new Vector3(Mathf.Cos(a), 0.85f * Mathf.Sin(a), -0.5f).normalized; bool moon = up.y < 0; float h = Mathf.Abs(up.y);
+            float a = (hour - 6) / 12 * Mathf.PI; var up = new Vector3(Mathf.Cos(a), 0.85f * Mathf.Sin(a), -0.5f).normalized; if (calm > 0) up = Vector3.Slerp(up, new Vector3(0.45f, 0.72f, -0.5f).normalized, calm); bool moon = up.y < 0; float h = Mathf.Abs(up.y);
             float day = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-0.12f, 0.25f, up.y)), dusk = Mathf.Exp(-up.y * up.y / 0.05f) * 0.9f; Night = 1 - day;
             Color Mix(Color night, Color noon, Color low) => Color.Lerp(Color.Lerp(night, noon, day), low, dusk);
             bool r = Realistic; Color top, ground, light;
@@ -119,6 +134,11 @@ namespace Game5D.View
                 light = moon ? Rgb(0.62f, 0.75f, 1) : Color.Lerp(Rgb(1, 0.94f, 0.82f), Rgb(1, 0.72f, 0.46f), dusk);
             }
             if (Autumn) { horizon = Color.Lerp(horizon, Rgb(1, 0.74f, 0.5f), 0.45f); light = Color.Lerp(light, Rgb(1, 0.76f, 0.48f), 0.5f); }
+            if (Air.a > 0)
+            {   // The air of this universe: at night only a little of it is left.
+                var air = Air * Mathf.Lerp(0.16f, 1, day); horizon = Color.Lerp(horizon, air, Air.a * 0.8f); top = Color.Lerp(top, air * Rgb(0.55f, 0.6f, 0.8f), Air.a * 0.55f); light = Color.Lerp(light, Rgb(Air.r, Air.g, Air.b), Air.a * 0.3f);
+                if (r) sky.SetColor("_CloudLit", Color.Lerp(sky.GetColor("_CloudLit"), air, Air.a * 0.5f));
+            }
             var shine = moon ? light * 0.6f : light; sky.SetColor("_Top", top); sky.SetColor("_Horizon", horizon); sky.SetColor("_Ground", ground); sky.SetColor("_Sun", shine);
             // The light goes out while the sun and the moon change places at the horizon.
             sun.transform.rotation = Quaternion.LookRotation(moon ? new Vector3(up.x, up.y, -up.z) : -up); sun.color = light; sun.intensity = Mathf.SmoothStep(0, 1, h / 0.16f) * (moon ? r ? 0.8f : 0.5f : r ? 3.2f : 1.55f);
