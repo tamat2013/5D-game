@@ -25,12 +25,12 @@ namespace Game5D.View
 
         public WorldView(Simulation sim)
         {
-            this.sim = sim; Look.Autumn = sim.Level.FourD; facing = Quaternion.Euler(0, sim.Level.SpawnYaw, 0);
+            this.sim = sim; Look.Autumn = sim.Level.FourD && sim.Level.Theme == 0; facing = Quaternion.Euler(0, sim.Level.SpawnYaw, 0);
             glass = Resources.Load<Material>("Materials/Glass"); glow = Resources.Load<Material>("Materials/Glow");
             timelineGlow = Glow(Color.cyan, 1); heroGlow = Glow(Color.cyan, 1); portalGlow = Glow(Color.white, 1); rayMat = Glass(Gold, 0.42f, 1.6f); openRay = Glass(new Color(0.35f, 1, 0.5f), 0.5f, 1.6f);
             Shader.SetGlobalFloat("_Shore", sim.Level.HighWater); Shader.SetGlobalFloat("_Phase", 0);
             var dna = sim.Level.Dna; aura = dna == null ? Color.cyan : Color.HSVToRGB(Mathf.Repeat(dna.Hue + 0.5f, 1), 0.7f, 1); neon = Glow(aura, 1.3f); ember = Glow(new Color(1, 0.3f, 0.05f), 1.8f);
-            BuildLand(); BuildBoxes(); BuildProps(); BuildThings(); BuildBeasts(); BuildNature(); BuildBoss(); PrepareFields(); Paint();
+            BuildLand(); BuildBoxes(); BuildProps(); BuildThings(); BuildBeasts(); BuildNature(); BuildBoss(); BuildBranches(); PrepareFields(); Paint();
 
             var ray = new MeshKit(); ray.Ray(0.55f, 60); var rayMesh = ray.ToMesh();
             Transform Ray(Transform at, Material m) { var t = Make("Light beam", rayMesh, m).transform; t.SetParent(at, false); t.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off; return t; }
@@ -108,7 +108,7 @@ namespace Game5D.View
         // ---------- every frame ----------
         public void Refresh(float dt, Transform cam, bool first)
         {
-            var eye = cam.position; RefreshAges(); RefreshLots(); Paint(); Grow(eye); foreach (var f in fields) if ((f.Eras & sim.Age) != 0) f.Draw(eye, sim.Here != null && f.Cell == Cell ? Green : null); Eyes(dt, cam, first);
+            var eye = cam.position; RefreshAges(); RefreshLots(); Paint(); Grow(eye); foreach (var f in fields) if ((f.Eras & sim.Age) != 0) f.Draw(eye, !sim.Level.FourD && f.Cell == Cell ? Green : null); Eyes(dt, cam, first);
             var color = ColorOf(sim); var state = sim.State(); float night = Look.Night;
             timelineGlow.SetColor("_BaseColor", color); heroGlow.SetColor("_BaseColor", color * 1.15f);
 
@@ -120,7 +120,7 @@ namespace Game5D.View
 
             for (int i = 0; i < shards.Count; i++)
             {
-                var (tr, fig) = shards[i]; var def = sim.Level.Shards[i]; bool here = !sim.Shards.Contains(i) && (sim.Verses == null || (def.Eras & sim.Age) != 0); tr.gameObject.SetActive(here); if (!here) continue;
+                var (tr, fig) = shards[i]; var def = sim.Level.Shards[i]; bool here = !sim.Shards.Contains(i) && (sim.Level.FourD || (def.Eras & sim.Age) != 0); tr.gameObject.SetActive(here); if (!here) continue;
                 if (def.Between) tr.GetChild(0).GetComponent<MeshRenderer>().sharedMaterials = sim.Solid(def) ? new[] { shardGlow, Named("Gold") } : new[] { ghost, ghost };
                 tr.position = sim.ShardAt(i);
                 // The crystals turn in 4D, so their slice changes shape.
@@ -136,7 +136,7 @@ namespace Game5D.View
             if (named.TryGetValue("Glazing", out var panes)) panes.SetColor("_EmissionColor", (age & Era.Mask(Era.After, Era.Ruin)) != 0 ? Color.black : new Color(1, 0.72f, 0.4f) * night * 0.9f);
             foreach (var l in lamps) l.enabled = (l.transform.position - eye).sqrMagnitude < 1600;
 
-            RefreshHero(dt, color); RefreshThings(dt, cam, first); RefreshNature(cam, first);
+            RefreshHero(dt, color); RefreshBranches(dt); RefreshThings(dt, cam, first); RefreshNature(cam, first);
             dust.transform.position = sim.Pos + Vector3.up * 2; var main = dust.main; main.simulationSpeed = Mathf.Min(6, Mathf.Abs(sim.Rate));
         }
 
@@ -191,7 +191,7 @@ namespace Game5D.View
         public void Destroy()
         {
             Shader.SetGlobalFloat("_Phase", 0); Object.Destroy(root); foreach (var o in owned) Object.Destroy(o);
-            if (hero != null) { Object.Destroy(hero.Shadow); foreach (var h in hands4) Object.Destroy(h.Shadow); }
+            if (hero != null) { Object.Destroy(hero.Shadow); Object.Destroy(twin.Shadow); foreach (var h in hands4) Object.Destroy(h.Shadow); }
         }
     }
 }

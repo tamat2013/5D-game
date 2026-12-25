@@ -52,7 +52,7 @@ namespace Game5D.View
         }
         void BuildNature()
         {
-            if (sim.Verses == null) return; ghost = Glass(Color.white, 0.4f, 1.3f);
+            if (sim.Level.FourD) return; ghost = Glass(Color.white, 0.4f, 1.3f);
             stone = Make("Boulder", Boulder(Levels.StoneR), Named(Load("Rock").GetComponentInChildren<MeshRenderer>().sharedMaterial.name)).transform;
             var kit = new MeshKit(); const float h = Levels.PillarH; kit.RoundBox(new Vector3(0, 0.35f, 0), new Vector3(2.5f, 0.7f, 2.5f), 0.08f); kit.RoundBox(new Vector3(0, h / 2, 0), new Vector3(1.9f, h - 1, 1.9f), 0.32f, 0, 4); kit.RoundBox(new Vector3(0, h - 0.35f, 0), new Vector3(2.4f, 0.7f, 2.4f), 0.08f);
             for (int i = 1; i < 6; i++) kit.RoundBox(new Vector3(0, i * h / 6, 0), new Vector3(2.02f, 0.22f, 2.02f), 0.06f);
@@ -63,7 +63,7 @@ namespace Game5D.View
         }
         void RefreshNature(Transform cam, bool first)
         {
-            if (sim.Verses == null) return; RefreshRiver(); var s = sim.S; var g = sim.Level.Ground; float now = Time.time;
+            if (sim.Level.FourD) return; RefreshRiver(); var s = sim.S; var g = sim.Level.Ground; float now = Time.time;
             var extra = sim.Level.Extra; for (; extras < extra.Count; extras++) { var d = extra[extras]; if (d.Skin == null) continue; var t = new GameObject("Step").transform; t.SetParent(root.transform, false); var k = new Kits(); Draw(k, d, Vector3.zero); k.Build(this, d.Skin, t); movers.Add((d, t)); }
 
             // Its rotation follows from the way it has gone, so it also rolls back.

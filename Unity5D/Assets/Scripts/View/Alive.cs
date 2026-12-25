@@ -22,12 +22,17 @@ namespace Game5D.View
         // ---------- colours ----------
         Material landMat, waterMat, neon, ember; Color aura;
         public static Color ColorOf(int id) => Color.HSVToRGB(Mathf.Repeat(0.53f + (id - 1) * 0.618f, 1), 0.75f, 0.95f);
-        public static Color ColorOf(Simulation s) => s.Here == null ? ColorOf(1) : ColorOf(s.Here.Id);
+        public static Color ColorOf(Simulation s) => ColorOf(s.Here.Id);
         void Paint()
         {
-            Shader.SetGlobalFloat("_Snow", sim.Here == null ? 0 : sim.Ice); Shader.SetGlobalFloat("_DryW", sim.Here == null ? 0 : 1 - Mathf.Clamp01(sim.S.LifeW * 2.2f)); Shader.SetGlobalFloat("_DryE", sim.Here == null ? 0 : 1 - Mathf.Clamp01(sim.S.LifeE * 2.2f)); Shader.SetGlobalFloat("_SideX", sim.Here == null ? 0 : -sim.Land.Dna.Near * 16);
-            if (sim.Here == null) { Look.Air = Color.clear; return; }
-            var mood = Mood.Of(sim.Level.Dna, sim.S); mood.Dress(named, landMat, waterMat, Look.Ground(sim.Level.Dna, sim.T, sim.S.Ruin > 0.5f ? -1 : float.MaxValue)); Look.Air = new Color(mood.Air.r, mood.Air.g, mood.Air.b, mood.Tint);
+            bool town = sim.Level.FourD; int theme = sim.Level.Theme;
+            Shader.SetGlobalFloat("_Snow", !town ? sim.Ice : theme == 1 ? 1 : 0); Shader.SetGlobalFloat("_DryW", town ? 0 : 1 - Mathf.Clamp01(sim.S.LifeW * 2.2f)); Shader.SetGlobalFloat("_DryE", town ? 0 : 1 - Mathf.Clamp01(sim.S.LifeE * 2.2f)); Shader.SetGlobalFloat("_SideX", town ? 0 : -sim.Land.Dna.Near * 16);
+            if (town)
+            {
+                Look.Air = Color.clear; if (theme == 0) return;
+                var m = Mood.Town(theme); m.Dress(named, landMat, waterMat, theme == 3 ? Look.Soil.Meadow : Look.Soil.Sand); Look.Air = new Color(m.Air.r, m.Air.g, m.Air.b, m.Tint); return;
+            }
+            var dna = sim.Level.Dna; int round = sim.To == null ? sim.Round : sim.Here.Round; var mood = Mood.Of(dna, sim.S, round); if (sim.To != null && sim.To.Round != round) mood = Mood.Mix(mood, Mood.Of(dna, sim.S, sim.To.Round), sim.K); mood.Dress(named, landMat, waterMat, Look.Ground(sim.Level.Dna, sim.T, sim.S.Ruin > 0.5f ? -1 : float.MaxValue)); Look.Air = new Color(mood.Air.r, mood.Air.g, mood.Air.b, mood.Tint);
             float night = Look.Night; neon.SetColor("_BaseColor", aura * Mathf.Lerp(1.1f, 2.4f, night)); ember.SetColor("_BaseColor", new Color(1, 0.3f, 0.05f) * (1.6f + 0.5f * Mathf.Sin(sim.T * 5)));
         }
 

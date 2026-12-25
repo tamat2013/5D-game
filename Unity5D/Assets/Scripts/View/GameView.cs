@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -15,8 +18,8 @@ namespace Game5D.View
         public int Mode { get; private set; }
         public bool InMenu { get; private set; } = true;
 
-        WorldView world; Hud hud; Sfx sfx;
-        bool rebuild, flipQueued; float saveIn = 20;
+        WorldView world; Hud hud; Sfx sfx; Shelf shelf;
+        bool rebuild, flipQueued; float saveIn = 20; int fresh;
         float yaw, pitch = 18, distance = 6.5f, inside, step; bool jumpQueued; int turn, size;
         static readonly float[] sizes = { 1, Simulation.Small, Simulation.Big };
 
@@ -26,31 +29,35 @@ namespace Game5D.View
             AudioListener.volume = PlayerPrefs.GetFloat("volume", 1);
             sfx = new Sfx(gameObject);
             hud = new Hud(GetComponent<UIDocument>().rootVisualElement, this);
-            Load(0); InMenu = true;
+            string dir = Application.persistentDataPath; shelf = new Shelf(Path.Combine(dir, "worlds")); shelf.Adopt(Path.Combine(dir, "worlds.json"));
+            var last = shelf.All().FirstOrDefault(); Play((last == null ? null : shelf.Load(last.Id)) ?? Simulation.New()); InMenu = true;
         }
 
-        // ---------- the saved game: all the universes ----------
-        static string SaveFile => System.IO.Path.Combine(Application.persistentDataPath, "worlds.json");
-        static SaveData Saved()
-        {
-            try { if (System.IO.File.Exists(SaveFile)) { var d = JsonUtility.FromJson<SaveData>(System.IO.File.ReadAllText(SaveFile)); if (d != null && d.Version == 3 && d.Verses?.Count > 0 && d.Lands?.Count > 0) return d; } }
-            catch (System.Exception e) { Debug.LogWarning("The saved game cannot be read: " + e.Message); }
-            return null;
-        }
+        // ---------- the shelf: every world that was made, with everything that happened in it ----------
+        public List<Card> Worlds(int mode = -1) => shelf.All(mode);
+        /// <summary>The world behind the menu before anything was made is not kept.</summary>
         void Save()
         {
-            saveIn = 20; if (Sim?.Verses == null || !Sim.Started && Sim.Verses.Count == 1 && Sim.Stars == 0) return;
-            try { System.IO.File.WriteAllText(SaveFile + ".new", JsonUtility.ToJson(Sim.Save())); System.IO.File.Copy(SaveFile + ".new", SaveFile, true); System.IO.File.Delete(SaveFile + ".new"); }
-            catch (System.Exception e) { Debug.LogWarning("The game was not saved: " + e.Message); }
+            saveIn = 20; if (Sim == null || Sim.Kept.Id == "" && Sim.Kept.Name == "" && !Sim.Started) return;
+            if (Sim.Kept.Name == "") Sim.Kept.Name = Mode == 1 ? Levels.NameOf(1, Sim.Kept.Plan.Theme, Sim.Kept.Plan.Seed) : Levels.NameOf(0, Sim.Lands[0].Dna.Biome, Sim.Lands[0].Dna.Seed);
+            fresh = Sim.Fresh; shelf.Save(Sim);
         }
         void OnApplicationQuit() => Save();
-        /// <summary>Is there anything to lose? Then "new game" asks twice.</summary>
-        public bool HasProgress => Mode == 0 ? Sim.Stars > 0 || Sim.Verses.Count > 1 || Mathf.Abs(Sim.T - 1760) > 5 : System.IO.File.Exists(SaveFile);
-        public void NewGame() { PlayerPrefs.DeleteKey("told"); Mode = 1; Sim = null; if (System.IO.File.Exists(SaveFile)) System.IO.File.Delete(SaveFile); Load(0); }
+        /// <summary>Goes on in a world from the shelf.</summary>
+        public void Open(string id) { if (Sim.Kept.Id == id && !Sim.Won) { Resume(); return; } Save(); if (shelf.Load(id) is SaveData d) Play(d); }
+        public void Delete(string id) { shelf.Delete(id); if (Sim.Kept.Id != id) return; Sim = null; Play(Simulation.New()); InMenu = true; }
+        public void Play(SaveData data)
+        {
+            Save(); if (data.Mode == 1 && data.Done) data.Pos = Vector3.zero;      // whoever comes back to a finished town starts at its gate, not in the way out
+            Mode = data.Mode; Sim = new Simulation(data); fresh = Sim.Fresh; BuildWorld(); MapOpen = rebuild = false;
+            yaw = Sim.Level.SpawnYaw; pitch = FirstPerson ? 2 : 18; InMenu = jumpQueued = false; turn = size = 0; hud.Started(); Save();
+        }
+        /// <summary>After the end: stay in the same world.</summary>
+        public void Stay() => Play(Sim.Save());
 
-        // ---------- the map of universes ----------
+        // ---------- the map of all the branches, and the chronicle ----------
         public bool MapOpen { get; private set; }
-        public void ToggleMap() { if (Sim.Verses == null) return; MapOpen = !MapOpen; if (MapOpen) hud.Map.Open(); }
+        public void ToggleMap() { MapOpen = !MapOpen; if (MapOpen) hud.Map.Open(); }
 
         bool? firstPerson;
         /// <summary>First person (default) or third person. The choice is remembered.</summary>
@@ -74,12 +81,6 @@ namespace Game5D.View
 
         public static bool IsDone(int mode) => PlayerPrefs.GetInt("finished" + mode, 0) == 1;
 
-        public void Load(int mode)
-        {
-            Save(); Mode = mode; Sim = mode == 0 ? new Simulation(Saved()) : new Simulation(Levels.Special); BuildWorld(); MapOpen = rebuild = false;
-            yaw = Sim.Level.SpawnYaw; pitch = FirstPerson ? 2 : 18; InMenu = jumpQueued = false; turn = size = 0; hud.Started();
-        }
-        public void Again() => Load(Mode);
         public void OpenMenu() { InMenu = true; SettingsOpen = false; Save(); }
         public void Resume() => InMenu = false;
 
@@ -89,7 +90,8 @@ namespace Game5D.View
             var k = Keyboard.current;
             if (k != null) Keys(k);
             if (rebuild) { rebuild = false; BuildWorld(); dt = 0.02f; }
-            bool playing = !InMenu && !Sim.Won && !MapOpen; if (!InMenu) Sim.Background(dt); if (playing && (saveIn -= dt) < 0) Save();
+            bool playing = !InMenu && !Sim.Won && !MapOpen; if (!InMenu) Sim.Background(dt);
+            if (playing) { Sim.Kept.Played += dt; if (Sim.Fresh != fresh) { fresh = Sim.Fresh; saveIn = Mathf.Min(saveIn, 2); } if ((saveIn -= dt) < 0) Save(); }      // a new line in the chronicle is on the disk two seconds later
 
             if (playing)
             {
@@ -102,7 +104,7 @@ namespace Game5D.View
 
             FitResolution();
             if (rebuild) { hud.Refresh(dt); return; }      // the flash covers the screen; the new world is built in the next frame
-            Look.Day(Sun, Sim.Hour, Sim.Verses == null ? 0 : Mathf.InverseLerp(9, 20, Mathf.Abs(Sim.Rate))); Look.Sky(WorldView.ColorOf(Sim), Mathf.Clamp01(Sim.W / Simulation.MaxW), Sim.T, dt);
+            Look.Day(Sun, Sim.Hour, Mathf.InverseLerp(9, 20, Mathf.Abs(Sim.Rate))); Look.Sky(WorldView.ColorOf(Sim), Mathf.Clamp01(Sim.W / Simulation.MaxW), Sim.T, dt);
             MoveCamera(playing, dt);
             world.Refresh(dt, Cam.transform, inside > 0.8f);
             hud.Refresh(dt);
@@ -132,13 +134,13 @@ namespace Game5D.View
             sfx.Play(e); hud.OnEvent(e); if (e == GameEvent.Reach && Sim.Level.FourD) world.ReachOut(); if (e == GameEvent.Press) world.Press();
             if (e == GameEvent.Hit || e == GameEvent.BossDown || e == GameEvent.Hurt) world.Shake();
             if (e == GameEvent.Shift) { rebuild = true; yaw = Sim.Level.SpawnYaw; Save(); }
-            if (e == GameEvent.Win) { PlayerPrefs.SetInt("finished" + Mode, 1); PlayerPrefs.Save(); }
+            if (e == GameEvent.Win) { PlayerPrefs.SetInt("finished" + Mode, 1); PlayerPrefs.Save(); Save(); }
         }
 
         // Physical key positions are used, so the game also works with a Hebrew keyboard layout.
         void Keys(Keyboard k)
         {
-            if (k.escapeKey.wasPressedThisFrame) { if (MapOpen) MapOpen = false; else if (InMenu && SettingsOpen) SettingsOpen = false; else if (InMenu) InMenu = false; else OpenMenu(); }
+            if (k.escapeKey.wasPressedThisFrame) { if (MapOpen) MapOpen = false; else if (InMenu && SettingsOpen) SettingsOpen = false; else if (InMenu && hud.Worlds.Back()) { } else if (InMenu) InMenu = false; else OpenMenu(); }
             if (InMenu || Sim.Won) return;
             if (k.tKey.wasPressedThisFrame) ToggleMap(); if (MapOpen) return;
             if (k.vKey.wasPressedThisFrame) ToggleView();
@@ -160,7 +162,7 @@ namespace Game5D.View
             // Outside the 3D world the visitor flies where they look.
             float up = four ? Mathf.Sin((FirstPerson ? -pitch : 12 - pitch) * Mathf.Deg2Rad) * f + Axis(k.spaceKey) : 0;
             if (!four && k.qKey.isPressed) return new MoveInput { Face = a, Fifth = true, Cross = r };
-            return new MoveInput { Dir = Vector2.ClampMagnitude(new Vector2(a.x * f + a.y * r, a.y * f - a.x * r), 1), Face = a, Jump = jumpQueued || k.spaceKey.isPressed, Hold = k.spaceKey.isPressed, Flip = flipQueued, Run = shift && !four, Phase = shift, Up = up, Turn = turn, Size = sizes[size] };
+            return new MoveInput { Dir = Vector2.ClampMagnitude(new Vector2(a.x * f + a.y * r, a.y * f - a.x * r), 1), Face = a, Jump = jumpQueued || k.spaceKey.isPressed, Hold = k.spaceKey.isPressed, Flip = flipQueued, Run = shift && !four, Phase = shift, Up = up, Turn = turn, Size = sizes[size], Wind = four ? Axis(k.gKey) - Axis(k.rKey) : 0 };
         }
         static float Axis(params UnityEngine.InputSystem.Controls.KeyControl[] keys) { foreach (var k in keys) if (k.isPressed) return 1; return 0; }
 

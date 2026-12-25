@@ -53,17 +53,13 @@ namespace Game5D
             d.Gravity = dice.Chance(0.3f) ? dice.Range(0.7f, 0.95f) : 1; d.Giant = dice.Chance(0.25f) ? dice.Range(0.3f, 0.8f) : 0; d.Hue = dice.Range(-1, 1) * d.Strange; return d;
         }
 
-        public static Level Make(Land land)
+        /// <summary>The height of the open land: its shape, before the river, the paths and the flat places are cut into it.</summary>
+        static Func<float, float, float> Relief(int land, float s0, float s1, Dice dice)
         {
-            var dna = land.Dna; var dice = new Dice(dna.Seed); float s0 = dice.Range(0, 100), s1 = dice.Range(0, 100); int n = dna.Near, f = -n;
             var pits = Enumerable.Range(0, 9).Select(i => new Vector3(dice.Range(-75, 75), dice.Range(-75, 75), dice.Range(7, 12))).ToArray();
-            var pillar = new Vector2(f * 37, -12); var mother = new Vector2(f * 22, 30); var arena = new Frame { Turn = 2, C = new Vector2(n * 20, -58) }; var spire = new Vector2(f * 20, -52); var between = new Vector2(n * 20, 33); var far = new Vector2(f * 66, -14); var colony = new Vector2(f * 68, 14);
-            var flats = new[] { new Vector3(0, 0, 33), new Vector3(0, 48, 13), new Vector3(pillar.x, pillar.y, 5), new Vector3(arena.C.x, arena.C.y, 19), new Vector3(spire.x, spire.y, 9), new Vector3(mother.x, mother.y, 5), new Vector3(between.x, between.y, 4), new Vector3(far.x, far.y, 5), new Vector3(colony.x, colony.y, 13), new Vector3(0, -84, 6), new Vector3(84, -20, 6), new Vector3(-84, -20, 6) };
-            var trails = new[] { Line(0, 6, 0, 40), Line(0, -6, 0, -110), Line(f * 6, 0, f * 25, -9, pillar.x - f * 2, pillar.y), Line(n * 6, -20, arena.C.x, arena.C.y + 16), Line(f * 5, 5, mother.x - f * 3, mother.y - 3), Line(colony.x, colony.y - 4, far.x, far.y, f * 84, -20, f * 110, -20), Line(n * 60, -20, n * 110, -20) };
-
-            float Raw(float x, float z)
+            return (x, z) =>
             {
-                switch (dna.Land)
+                switch (land)
                 {
                     case Dna.Dunes: return 0.4f + 4.2f * Mathf.Pow(1 - Mathf.Abs(Mathf.Sin(x * 0.05f + s0 + 1.1f * Mathf.Sin(z * 0.035f + s1))), 1.4f) + 0.5f * Mathf.Sin(z * 0.09f + s0);
                     case Dna.Terraces: { float h = (Hills(x + s0, z + s1) + 1.2f) * 1.1f, k = Mathf.Floor(h / 1.3f); return 1.3f * (k + Smooth(0.6f, 1, h / 1.3f - k)); }
@@ -76,10 +72,20 @@ namespace Game5D
                     case Dna.Ridges: { float k = 1 - Mathf.Abs(2 * Mathf.PerlinNoise(x * 0.028f + s0, z * 0.028f + s1) - 1); return 0.5f + 9 * Mathf.Pow(k, 5) + 0.3f * Hills(x, z); }
                     default: return Hills(x + s0, z + s1) * 1.2f + 2.5f * Mathf.PerlinNoise(x * 0.03f + s1, z * 0.03f + s0);
                 }
-            }
+            };
+        }
+
+        public static Level Make(Land land)
+        {
+            var dna = land.Dna; var dice = new Dice(dna.Seed); float s0 = dice.Range(0, 100), s1 = dice.Range(0, 100); int n = dna.Near, f = -n;
+            var raw = Relief(dna.Land, s0, s1, dice);
+            var pillar = new Vector2(f * 37, -12); var mother = new Vector2(f * 22, 30); var arena = new Frame { Turn = 2, C = new Vector2(n * 20, -58) }; var spire = new Vector2(f * 20, -52); var between = new Vector2(n * 20, 33); var far = new Vector2(f * 66, -14); var colony = new Vector2(f * 68, 14);
+            var flats = new[] { new Vector3(0, 0, 33), new Vector3(0, 48, 13), new Vector3(pillar.x, pillar.y, 5), new Vector3(arena.C.x, arena.C.y, 19), new Vector3(spire.x, spire.y, 9), new Vector3(mother.x, mother.y, 5), new Vector3(between.x, between.y, 4), new Vector3(far.x, far.y, 5), new Vector3(colony.x, colony.y, 13), new Vector3(0, -84, 6), new Vector3(84, -20, 6), new Vector3(-84, -20, 6) };
+            var trails = new[] { Line(0, 6, 0, 40), Line(0, -6, 0, -110), Line(f * 6, 0, f * 25, -9, pillar.x - f * 2, pillar.y), Line(n * 6, -20, arena.C.x, arena.C.y + 16), Line(f * 5, 5, mother.x - f * 3, mother.y - 3), Line(colony.x, colony.y - 4, far.x, far.y, f * 84, -20, f * 110, -20), Line(n * 60, -20, n * 110, -20) };
+
             float Shape(float x, float z)
             {
-                float r = new Vector2(x, z).magnitude, h = Mathf.Max(-0.1f, Raw(x, z)) * Open(x, z, flats) * (1 - 0.9f * Trail(x, z, trails, 5)) + Mountains(x, z, 82) * Smooth(4.5f, 15, Pass(x, z)) + Hill(x, z, 0, 48, 13, 3.4f);
+                float r = new Vector2(x, z).magnitude, h = Mathf.Max(-0.1f, raw(x, z)) * Open(x, z, flats) * (1 - 0.9f * Trail(x, z, trails, 5)) + Mountains(x, z, 82) * Smooth(4.5f, 15, Pass(x, z)) + Hill(x, z, 0, 48, 13, 3.4f);
                 // The bed of the river cuts through everything. Where the stone falls it is narrow.
                 float d = River(x, z); float at = z > 45 && z < 60 ? Mathf.Lerp(1, 0.6f, Smooth(45, 48, z) * (1 - Smooth(56, 60, z))) : 1; d /= at;
                 return Mathf.Min(h, d < 4 ? -2.4f : d < 8 ? Mathf.Lerp(-2.4f, 0.4f, Smooth(4, 8, d)) : 0.4f + (d - 8) * Mathf.Lerp(0.5f, 1.7f, Smooth(74, 90, r)));

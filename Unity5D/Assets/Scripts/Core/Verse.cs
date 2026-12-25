@@ -5,7 +5,8 @@ using UnityEngine;
 
 namespace Game5D
 {
-    [Serializable] public class SaveData { public int Version = 3, Current = 1, At, Stars; public bool Seed; public Vector3 Pos; public List<Land> Lands = new List<Land>(); public List<Universe> Verses = new List<Universe>(); public List<int> Lit = new List<int>(); }
+    [Serializable] public class SaveData { public int Version = 3, Current = 1, At, Stars; public bool Seed; public Vector3 Pos; public List<Land> Lands = new List<Land>(); public List<Universe> Verses = new List<Universe>(); public List<int> Lit = new List<int>();
+        public string Id = "", Name = ""; public int Mode; public long Made; public float Played; public bool Done; public Plan Plan = new Plan(); public List<Note> Notes = new List<Note>(); }      // Mode: 0 the endless game, 1 the visitor; Plan: how the world of the visitor is built; Notes: the chronicle
     public enum Power { Flip, Fast, Glide, Spring, Eons, Run }
     /// <summary>What the player could do right here.</summary>
     public enum Act { None, Push, Topple, Pick, Plant, Talk }
@@ -23,15 +24,29 @@ namespace Game5D
         public readonly List<Part> Boss = new List<Part>(); public int Hits;
         float strafe, stun, safe; Snap from, to;
 
-        public Simulation(SaveData save = null)
+        /// <summary>What this game was loaded from, and what it is saved to.</summary>
+        public readonly SaveData Kept;
+        public Simulation(SaveData save = null) : this(save ?? New(), null) { }
+        public Simulation(Level level) : this(Visit(null), level) { }
+        Simulation(SaveData save, Level level)
         {
-            save ??= New(); Lands = save.Lands; Verses = save.Verses; Lit = new HashSet<int>(save.Lit); Stars = save.Stars; Seed = save.Seed; Here = Verse(save.Current); Arrive(Lands[save.At]); T = Here.T; Settle();
-            if (save.Pos != Vector3.zero) Pos = save.Pos; Place(); StartVisitor();
+            Kept = save; Lands = save.Lands; Verses = save.Verses; Notes = save.Notes; Lit = new HashSet<int>(save.Lit); Stars = save.Stars; Seed = save.Seed; Here = Verse(save.Current);
+            foreach (var v in Verses) { v.Edge = Math.Max(v.Edge, v.At); v.Seen = v.At; }
+            if (save.Mode == 1) { Level = level ?? Levels.Visit(save.Plan); Pos = lastSafe = Level.Spawn; Shards.UnionWith(Lit); Take(); StartVisitor(); Replay(); } else { Arrive(Lands[save.At]); Take(); Settle(); StartVisitor(); }
+            if (save.Pos != Vector3.zero) Pos = save.Pos; if (Level.FourD) { Pos.y = Mathf.Max(Pos.y, FloorAt(Pos.x, Pos.z)); Eject(); } else Place(); Remember();
         }
-        public static SaveData New(int seed = 5) => new SaveData { Lands = { new Land { Dna = new Dna { Seed = seed } } }, Verses = { new Universe { Id = 1, T = 4 * Era.Long + 160 } } };
-        public SaveData Save() { Here.T = T; Here.Flow = Flow; return new SaveData { Lands = Lands, Verses = Verses, Current = Here.Id, At = Land.Id, Stars = Stars, Seed = Seed, Pos = Pos, Lit = Lit.ToList() }; }
+        /// <summary>A new world for the visitor.</summary>
+        public static SaveData Visit(Plan plan) => new SaveData { Mode = 1, Plan = plan ?? new Plan(), Verses = { new Universe { Id = 1 } } };
+        public static SaveData New(int seed = 5) => New(new Dna { Seed = seed });
+        /// <summary>A new endless world that begins in this land.</summary>
+        public static SaveData New(Dna first) => new SaveData { Lands = { new Land { Dna = first } }, Verses = { new Universe { Id = 1, T = 4 * Era.Long + 160 } } };
+        public SaveData Save() { Keep(); Kept.Current = Here.Id; Kept.At = Land?.Id ?? 0; Kept.Stars = Stars; Kept.Seed = Seed; Kept.Pos = Pos; Kept.Lit = (Level.FourD ? Shards : Lit).ToList(); Kept.Done |= Won; return Kept; }
         public Universe Verse(int id) => Verses.FirstOrDefault(v => v.Id == id);
-        public Snap Look(Universe u, float t) => u.In(Land).At(t, Spots);
+        public Snap Look(Universe u, double at) { float t = Era.Wrap(at, out int round); return u.In(Land, round).At(t, Spots); }
+        /// <summary>This moment, counted from round 0.</summary>
+        public double Now => Era.Sum(Round, T);
+        void Keep() { if (To != null) return; Here.T = T; Here.Round = Round; Here.Flow = Flow; }
+        void Take() { T = Here.T; Round = Here.Round; }
 
         // ---------- powers ----------
         /// <summary>How many lights open every power.</summary>
@@ -59,19 +74,19 @@ namespace Game5D
         {
             bool back = side == 2 && Land.From >= 0; int left = Land.Side; var next = back ? Lands[Land.From] : Lands.FirstOrDefault(l => l.From == Land.Id && l.Side == side);
             if (next == null) Lands.Add(next = new Land { Id = Lands.Count, From = Land.Id, Side = side, Dna = Levels.Grow(Land.Dna, S, Dice.Mix(Land.Dna.Seed, Lands.Count * 4 + side)) });
-            Arrive(next); int gate = back ? left : 2; var o = Levels.Gate(gate, 93); Pos = lastSafe = Level.Ground.On(o.x, o.y); Level.SpawnYaw = gate == 2 ? 0 : gate == 1 ? -90 : 90; Settle(); Place(); Events.Enqueue(GameEvent.Shift);
+            Passed(Here, Here.Seen, Now, next, false); Write(Fact.Pass, next.Id); Arrive(next); int gate = back ? left : 2; var o = Levels.Gate(gate, 93); Pos = lastSafe = Level.Ground.On(o.x, o.y); Level.SpawnYaw = gate == 2 ? 0 : gate == 1 ? -90 : 90; Settle(); Place(); Events.Enqueue(GameEvent.Shift);
         }
 
         // ---------- the state of the world ----------
         /// <summary>Computes the land again for this moment of this world, or for the point between two worlds.</summary>
         void Settle()
         {
-            if (Verses == null) return;
-            S = To == null ? Look(Here, T) : Snap.Lerp(from, to, K); foreach (var l in Level.Lots) l.Now = Mathf.Clamp01(l.Much(S));
+            if (Level.FourD) return;
+            S = To == null ? Look(Here, Now) : Snap.Lerp(from, to, K); foreach (var l in Level.Lots) l.Now = Mathf.Clamp01(l.Much(S));
         }
-        public float Ice => Verses == null ? 0 : S.Ice;
+        public float Ice => Level.FourD ? 0 : S.Ice;
         /// <summary>The height of the water at a place: the two arms of the river have levels of their own.</summary>
-        public float WaterAt(float x, float z) => Verses == null ? Level.Water(T) : Mathf.Lerp(x < 0 ? S.WaterW : S.WaterE, History.WaterMid, Mathf.InverseLerp(Levels.Fork0, Levels.Fork1, z));
+        public float WaterAt(float x, float z) => Level.FourD ? Level.Water(T) : Mathf.Lerp(x < 0 ? S.WaterW : S.WaterE, History.WaterMid, Mathf.InverseLerp(Levels.Fork0, Levels.Fork1, z));
         /// <summary>What one can stand on: the ground, or the ice on the river.</summary>
         public float FloorAt(float x, float z) { float g = Level.Ground.At(x, z); return Ice > 0.5f ? Mathf.Max(g, WaterAt(x, z)) : g; }
         /// <summary>The time that people and animals follow. On the way between two worlds it stands still, or they would all be a blur.</summary>
@@ -80,45 +95,79 @@ namespace Game5D
 
         // ---------- the fifth dimension ----------
         /// <summary>The distance between two worlds as they are now: the one I am in at my time, any other at its own.</summary>
-        public float Between(Universe a, Universe b) => Closest + Scale * Snap.Apart(Look(a, a == Here ? T : a.T), Look(b, b == Here ? T : b.T));
+        public float Between(Universe a, Universe b) => Closest + Scale * Snap.Apart(Look(a, a == Here ? Now : a.At), Look(b, b == Here ? Now : b.At));
         /// <summary>The distance between two histories at one moment.</summary>
-        public float Between(Universe a, Universe b, float t) => Scale * Snap.Apart(Look(a, t), Look(b, t));
+        public float Between(Universe a, Universe b, double at) => Scale * Snap.Apart(Look(a, at), Look(b, at));
 
+        /// <summary>The next world on this side, or null. Pruned ones are not there any more.</summary>
+        public Universe Beside(int dir) { for (int i = Verses.IndexOf(Here) + dir; i >= 0 && i < Verses.Count; i += dir) if (!Verses[i].Cut) return Verses[i]; return null; }
+        void Go(Universe u) { Keep(); from = Look(Here, Now); To = u; K = 0; swing = 0; to = Look(To, To.At); Gap = Closest + Scale * Snap.Apart(from, to); }
         /// <summary>One step along the fifth dimension. Time stands still, and the land goes from what it is here to what it is there.</summary>
         void Cross(float dt, float dir)
         {
             Pulled = false;
-            if (To == null)
-            {
-                int next = Verses.IndexOf(Here) + (int)Mathf.Sign(dir); if (dir == 0 || next < 0 || next >= Verses.Count) { Pulled = dir != 0; return; }
-                To = Verses[next]; K = 0; swing = 0; from = Look(Here, T); to = Look(To, To.T); Gap = Closest + Scale * Snap.Apart(from, to); Here.T = T; Here.Flow = Flow;
-            }
+            if (To == null) { var next = dir == 0 ? null : Beside((int)Mathf.Sign(dir)); if (next == null) { Pulled = dir != 0; return; } Go(next); }
             float side = Mathf.Sign(Verses.IndexOf(To) - Verses.IndexOf(Here)), v = dir != 0 ? dir * side : K > 0.5f && Gap <= Reach ? 1.6f : -1.6f, most = Mathf.Min(1, Reach / Gap);
-            K += v * WalkSpeed * dt / Gap; if (K > most) { K = most; Pulled = most < 1; }
-            if (K >= 1) { Here = To; To = null; T = Here.T; Flow = Here.Flow; Gear = Mathf.Clamp(Mathf.Abs(Flow), 0.25f, Cap); Hits = 0; Events.Enqueue(GameEvent.Reach); }
-            else if (K <= 0) { To = null; T = Here.T; } else T = Mathf.Lerp(Here.T, To.T, K);
+            if (through) K += dt / 1.6f; else { K += v * WalkSpeed * dt / Gap; if (K > most) { K = most; Pulled = most < 1; } }
+            if (K >= 1)
+            {
+                int was = Here.Id; Here = To; To = null; Take(); Flow = Here.Flow; Gear = Mathf.Clamp(Mathf.Abs(Flow), 0.25f, Cap); Hits = 0; Events.Enqueue(GameEvent.Reach); Here.Edge = Math.Max(Here.Edge, Now);
+                Write(through ? Fact.Door : Fact.Cross, was, Mathf.RoundToInt(Gap)); through = false; Passed(Here, Here.Seen, Now, Land, false); Here.Seen = Now;
+            }
+            else if (K <= 0) { To = null; Take(); } else { T = Era.Blend(Here.T, To.T, K); Round = K < 0.5f ? Here.Round : To.Round; }
         }
         /// <summary>Real time passes: all the other worlds go on the way they were left.</summary>
-        public void Background(float dt) { if (Verses != null && To == null) foreach (var v in Verses) if (v != Here) v.T = Mathf.Clamp(v.T + v.Flow * dt, 0, Era.End); }
+        public void Background(float dt) { if (Level.FourD || To != null) return; foreach (var v in Verses) if (v != Here && !v.Cut) { v.At += v.Flow * dt; Far(v, v.At); } }
+
+        // ---------- doors and branches ----------
+        /// <summary>A door of time to another world. It stands in front of me for a short while, and whoever walks into it is there.</summary>
+        public Universe Door; public Vector3 DoorAt; public float DoorYaw, DoorLeft; public const float DoorTime = 30;
+        bool through;
+        public bool CanOpen(Universe u) => u != null && u != Here && !u.Cut && To == null && !Won && (Level.FourD || Between(Here, u) <= Reach);
+        public bool Open(Universe u)
+        {
+            if (!CanOpen(u)) return false; Door = u; DoorLeft = DoorTime; float yaw = Mathf.Atan2(ahead.x, ahead.y); DoorAt = Pos + new Vector3(ahead.x, 0, ahead.y) * 2.4f;
+            foreach (float turn in new[] { 0, 0.6f, -0.6f, 1.2f, -1.2f, 2, -2, Mathf.PI })
+            {
+                var p = Pos + new Vector3(Mathf.Sin(yaw + turn), 0, Mathf.Cos(yaw + turn)) * 2.4f; float g = FloorAt(p.x, p.z); if (floor == null && Grounded) p.y = g;
+                if (Outside(p.x, p.z) || Mathf.Abs(p.y - Pos.y) > 1 || p.y < g - 0.3f || WaterAt(p.x, p.z) - g > Wade && Ice < 0.5f || Colliding(p + Vector3.up * 0.1f, 0.5f, 2, Near(p))) continue;
+                DoorAt = p; yaw += turn; break;
+            }
+            DoorYaw = yaw * Mathf.Rad2Deg; Events.Enqueue(GameEvent.Open); return true;
+        }
+        void DoorNow(float dt)
+        {
+            if (Door == null) return; if ((DoorLeft -= dt) <= 0 || Door.Cut || Door == Here) { Door = null; return; }
+            var d = DoorAt - Pos; if (new Vector2(d.x, d.z).magnitude > 0.7f || Mathf.Abs(d.y) > 1.5f) return; var u = Door; Door = null; Events.Enqueue(GameEvent.Door);
+            if (!Level.FourD) { through = true; Go(u); return; }
+            int was = Here.Id; Keep(); Here = u; Take(); Replay(); Write(Fact.Door, was); Eject();
+        }
+        /// <summary>A pruned branch is not among the worlds any more. Its past stays in the chronicle, and doing the same thing again makes it grow back.</summary>
+        public bool CanPrune(Universe u) => u != null && u != Here && u != To && u.Parent != 0 && !u.Cut;
+        public bool Prune(Universe u) { if (!CanPrune(u)) return false; u.Cut = true; if (Door == u) Door = null; Write(Fact.Prune, u.Id); Events.Enqueue(GameEvent.Cut); return true; }
 
         // ---------- deeds ----------
         /// <summary>A deed splits the world. In the old one it never happened; in the new one everything after it is still open.</summary>
-        void Do(Deed d, int side)
+        void Do(Deed d, int side, int how = 0)
         {
-            d.Land = Land.Id; d.T = T; var list = Here.Deeds.Where(x => x.T <= T).Append(d).ToList(); Here.T = T; Here.Flow = Flow;
+            var why = Here.Edge - Now > 6 ? Write(Fact.Back, (int)Era.Wrap(Here.Edge, out int last), last) : null; int was = Here.Id;
+            d.Land = Land.Id; d.T = T; d.Round = Round; var list = Here.Deeds.Where(x => x.At <= Now).Append(d).ToList(); Keep();
             if (d.Kind == DeedKind.Seed) { var old = Spots.FindIndex(p => (p - d.P).magnitude < 1); if (old >= 0) d.P = Spots[old]; else Spot(d.P); }
-            var twin = Verses.FirstOrDefault(v => v.Deeds.Count == list.Count && !v.Deeds.Where((x, i) => !x.Same(list[i])).Any());
-            if (twin == null)
+            var twin = Verses.FirstOrDefault(v => v.Deeds.Count == list.Count && !v.Deeds.Where((x, i) => !x.Same(list[i])).Any()); bool born = twin == null;
+            if (born)
             {
-                twin = new Universe { Id = Verses.Max(v => v.Id) + 1, Parent = Here.Id, Deeds = list, Born = T, Flow = Flow }; Verses.Insert(Verses.IndexOf(Here) + (side < 0 ? 0 : 1), twin); Events.Enqueue(GameEvent.Fork);
+                twin = new Universe { Id = Verses.Max(v => v.Id) + 1, Parent = Here.Id, Deeds = list, Born = T, BornRound = Round, Flow = Flow, Edge = Now, Seen = Now }; Verses.Insert(Verses.IndexOf(Here) + (side < 0 ? 0 : 1), twin); Events.Enqueue(GameEvent.Fork);
             }
-            twin.T = T; Here = twin; swing = d.Kind == DeedKind.Stone ? History.Roll + 1 : d.Kind == DeedKind.Pillar ? History.Topple + 1 : 0; Settle();
+            twin.T = T; twin.Round = Round; twin.Edge = Math.Max(twin.Edge, Now); twin.Cut = false; Here = twin; swing = d.Kind == DeedKind.Stone ? History.Roll + 1 : d.Kind == DeedKind.Pillar ? History.Topple + 1 : 0; Settle();
+            if (!born) { Write(Fact.Same, (int)d.Kind, d.Dir); return; }
+            var note = Write((Fact)d.Kind, d.Kind == DeedKind.Seed ? list.Count(x => x.Kind == DeedKind.Seed && x.Land == d.Land && x.Round == d.Round) - 1 : d.Dir, how, why); note.P = d.P == Vector2.zero ? Pos : new Vector3(d.P.x, Pos.y, d.P.y); known[Key(note)] = note;
+            Write(Fact.Branch, twin.Id, was, note);
         }
         public Vector3 StoneAt => Levels.Boulder(Level, S.Stone);
         /// <summary>What E does here, if anything.</summary>
         public Act Can(out Deed deed)
         {
-            deed = null; if (Verses == null || To != null || !Grounded) return Act.None;
+            deed = null; if (Level.FourD || To != null || !Grounded) return Act.None;
             if (S.Stone == 0) { var d = StoneAt - Pos; if (new Vector2(d.x, d.z).magnitude < Levels.StoneR + 1.8f && Pos.y > 1.2f) { deed = new Deed { Kind = DeedKind.Stone, Dir = d.x < 0 ? -1 : 1 }; return Act.Push; } }
             if (S.FallX == 0 && S.FallZ == 0) { var d = Level.Pillar - new Vector2(Pos.x, Pos.z); if (d.magnitude < 3.2f) { deed = new Deed { Kind = DeedKind.Pillar, Dir = Mathf.Abs(d.x) > Mathf.Abs(d.y) ? d.x > 0 ? 1 : 3 : d.y > 0 ? 0 : 2 }; return Act.Topple; } }
             if (Listener() != null) return Act.Talk; var here = new Vector2(Pos.x, Pos.z);
@@ -130,8 +179,12 @@ namespace Game5D
         public Act Use()
         {
             var act = Can(out var d);
-            if (act == Act.Push) Do(d, d.Dir); else if (act == Act.Topple) Do(d, d.Dir == 3 ? -1 : 1); else if (act == Act.Pick) { Seed = true; Events.Enqueue(GameEvent.Take); }
-            else if (act == Act.Plant) { Seed = false; Do(d, Pos.x < 0 ? -1 : 1); Events.Enqueue(GameEvent.Put); } else if (act == Act.Talk) { Said = Voice(); Teller = Listener(); Events.Enqueue(GameEvent.Talk); } return act;
+            if (act == Act.Push) Do(d, d.Dir); else if (act == Act.Topple) Do(d, d.Dir == 3 ? -1 : 1); else if (act == Act.Pick) { Seed = true; Write(Fact.Pick); Events.Enqueue(GameEvent.Take); }
+            else if (act == Act.Plant) { Seed = false; Do(d, Pos.x < 0 ? -1 : 1); Events.Enqueue(GameEvent.Put); } else if (act == Act.Talk)
+            {
+                Said = Voice(); Teller = Listener(); Events.Enqueue(GameEvent.Talk); var last = Notes[Notes.Count - 1]; if (last.Kind != Fact.Talk || last.Verse != Here.Id || Math.Abs(last.At - Now) > 60) Write(Fact.Talk);
+            }
+            return act;
         }
 
         // ---------- lights ----------
@@ -142,7 +195,7 @@ namespace Game5D
             for (int i = 0; i < Level.Shards.Length; i++)
             {
                 if (Shards.Contains(i) || !Solid(Level.Shards[i]) || Vector3.Distance(Pos + Vector3.up * 0.7f, ShardAt(i)) > TouchRange || Closed(ShardAt(i))) continue;
-                Shards.Add(i); Lit.Add(Land.Id * 16 + i); Star(); Events.Enqueue(GameEvent.Shard);
+                Shards.Add(i); Lit.Add(Land.Id * 16 + i); Star(); Write(Fact.Light, i, Level.Shards[i].Between ? 1 : 0); Events.Enqueue(GameEvent.Shard);
             }
         }
         void Star() { Stars++; if (Array.IndexOf(Price, Stars) >= 0) Events.Enqueue(GameEvent.Power); }
@@ -162,14 +215,15 @@ namespace Game5D
             went = want > 0.1f ? Mathf.Max(0, went) : want < -0.1f ? Mathf.Min(0, went) : 0;
             Rate = went * Gear * (1 + Mathf.Max(0, Pos.y) * HeightSpeed); if (Rate != 0) Flow = Mathf.Sign(Rate) * Gear;
             if (swing > 0) { swing -= dt; if (Mathf.Abs(Rate) < 0.05f) Rate = 1; }
-            float next = T + Rate * dt;
-            if (input.Flip && !Grounded && T + FlipTime <= Era.End) { next += FlipTime; Events.Enqueue(GameEvent.Flip); }
-            if (next < 0 || next > Era.End) Rate = 0; T = Mathf.Clamp(next, 0, Era.End);
+            double before = Now, next = before + Rate * dt; int was = Round;
+            if (input.Flip && !Grounded) { next += FlipTime; Events.Enqueue(GameEvent.Flip); }
+            T = Era.Wrap(next, out Round); if (Round != was) Events.Enqueue(GameEvent.Round);      // there is no first day and no last one: after the end everything begins again
+            Passed(Here, before, Now, Land, true); Far(Here, Now); Here.Edge = Math.Max(Here.Edge, Now);
         }
 
         // ---------- the giant ----------
         /// <summary>It sleeps under the earth until people come. In a world where it was beaten it is gone, but only from that moment on.</summary>
-        public bool BossAlive => Verses != null && To == null && S.Giant > 0.5f && T > History.Come && Hits < Level.Boss.Hits;
+        public bool BossAlive => !Level.FourD && To == null && S.Giant > 0.5f && T > History.Come && Hits < Level.Boss.Hits;
         void BossNow() { Boss.Clear(); if (BossAlive) Level.Boss.Parts(T, Hits, Boss); }
         void Fight(float dt, bool moving)
         {
@@ -183,7 +237,7 @@ namespace Game5D
                 Vel = new Vector3(away.x * 11, 7, away.y * 11); stun = 0.4f; safe = 1.3f; Grounded = false;
                 if (!hit) { Events.Enqueue(GameEvent.Hurt); return; }
                 Hits++; bool down = !BossAlive; Events.Enqueue(down ? GameEvent.BossDown : GameEvent.Hit);
-                if (down) { Do(new Deed { Kind = DeedKind.Giant }, 1); if (Lit.Add(Land.Id * 16 + 15)) Star(); Hits = 0; } BossNow(); return;
+                if (down) { Do(new Deed { Kind = DeedKind.Giant }, 1, Hits); if (Lit.Add(Land.Id * 16 + 15)) Star(); Hits = 0; } BossNow(); return;
             }
         }
     }

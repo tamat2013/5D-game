@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -32,7 +33,6 @@ namespace Game5D
         }
         void Visit(float dt, MoveInput input, List<Box> boxes)
         {
-            if (input.Face != Vector2.zero) ahead = input.Face.normalized;
             NoRoom = false; Turn(dt, input.Turn, boxes); Grow(dt, input.Size <= 0 ? 1 : input.Size, boxes); Phase(dt, input.Phase, boxes);
         }
 
@@ -87,7 +87,7 @@ namespace Game5D
         /// <summary>The nearest crystal the hand can take, or -1.</summary>
         public int ReachTarget()
         {
-            if (!Level.FourD || Won) return -1;
+            if (!Level.FourD || Won || wound > 0) return -1;
             int best = -1; float dist = Arm;
             for (int i = 0; i < Level.Shards.Length; i++)
             {
@@ -100,7 +100,7 @@ namespace Game5D
         public bool CarriedMirrored => gripMirrored ^ Mirrored;
         public HandAct Hand(out int index)
         {
-            index = -1; if (!Level.FourD || Won) return HandAct.None;
+            index = -1; if (!Level.FourD || Won || wound > 0) return HandAct.None;
             if ((index = ReachTarget()) >= 0) return HandAct.Crystal;
             if (Level.Buttons.Length > 0 && !Flags.Contains("buttons") && Level.Buttons.All(p => Vector3.Distance(Pos + Vector3.up * (Tall / 3), p) < FingerRange && !Behind(p))) return HandAct.Press;
             if (Carried >= 0)
@@ -124,13 +124,13 @@ namespace Game5D
             Started = true;
             switch (act)
             {
-                case HandAct.Crystal: Shards.Add(i); Events.Enqueue(GameEvent.Shard); break;
-                case HandAct.Press: Flags.Add("buttons"); Events.Enqueue(GameEvent.Press); break;
-                case HandAct.Fit: ItemAt[Carried] = Level.Slots[i].P; ItemMirrored[Carried] = Level.Slots[i].Mirrored; Flags.Add(Level.Items[Carried].Id); Carried = -1; Events.Enqueue(GameEvent.Press); break;
-                case HandAct.Take: Carried = i; gripMirrored = ItemMirrored[i] ^ Mirrored; break;
+                case HandAct.Crystal: Got(i); break;
+                case HandAct.Press: Opened(Did(DeedKind.Press), "buttons"); Events.Enqueue(GameEvent.Press); break;
+                case HandAct.Fit: Opened(Did(DeedKind.Fit, Carried, Level.Slots[i].P, Level.Slots[i].Mirrored), Level.Slots[i].Item); Events.Enqueue(GameEvent.Press); break;
+                case HandAct.Take: Did(DeedKind.Take, i, ItemAt[i], ItemMirrored[i] ^ Mirrored); break;
                 case HandAct.Put:
                     var to = Pos + new Vector3(ahead.x, 0, ahead.y) * Mathf.Max(0.8f, Radius + 0.5f); if (Behind(to)) to = Pos;
-                    ItemAt[Carried] = Rest(to); ItemMirrored[Carried] = CarriedMirrored; Carried = -1; break;
+                    Did(DeedKind.Put, Carried, Rest(to), CarriedMirrored); break;
             }
             Events.Enqueue(GameEvent.Reach); return act;
         }
@@ -150,7 +150,78 @@ namespace Game5D
         void PressPlate()
         {
             if (Level.Plate is not Vector3 p || !Grounded || Size < Big * 0.9f || Flags.Contains("plate") || new Vector2(Pos.x - p.x, Pos.z - p.z).magnitude > 1.8f) return;
-            Flags.Add("plate"); Events.Enqueue(GameEvent.Press);
+            Opened(Did(DeedKind.Plate, 0, p), "plate"); Events.Enqueue(GameEvent.Press);
+        }
+
+        // ---------- time ----------
+        // Here too time has no first and no last moment. The visitor can wind it back: what was done is undone, and goes on to happen again by itself.
+        // Doing something else in the past splits the world, and the old one stays as it was. Only the crystals stay with the visitor in all of them.
+        const double Beat = 0.5; const int Cells = 5, Longest = 2400;      // the track: one point every half second, five numbers each, at most twenty minutes
+        float wound; bool stopped; double left;
+        /// <summary>Seconds of the past that are still ahead: how long until the last moment that was lived here.</summary>
+        public double Lag => Math.Max(0, Here.Edge - Now);
+
+        void Wind(float dt, float way)
+        {
+            if (way == 0) { if (wound > 0 && left - Now > 1) Write(Fact.Back, (int)(left - Now)); wound = 0; stopped = false; Rate = Started ? 1 : 0; }
+            else { if (wound == 0) left = Now; wound += dt; Rate = stopped ? 0 : Mathf.Sign(way) * Mathf.Min(60, 4 + 14 * wound); }
+            double was = Now, next = was + Rate * dt; if (way > 0 && was < Here.Edge && next >= Here.Edge) { next = Here.Edge; stopped = true; }      // it stops where the past ends; pressing again goes on
+            T = (float)next; double a = Math.Min(was, Now), b = Math.Max(was, Now); if (Here.Deeds.Any(d => d.At > a && d.At <= b)) Replay(); Trace();
+        }
+        /// <summary>Puts everything where it was at this moment of this world.</summary>
+        void Replay()
+        {
+            for (int i = 0; i < ItemAt.Length; i++) { ItemAt[i] = Level.Items[i].P; ItemMirrored[i] = false; } Flags.Clear(); Carried = -1;
+            foreach (var d in Here.Deeds)
+            {
+                if (d.At > Now) break; int i = d.Dir;
+                if (d.Kind == DeedKind.Press) Flags.Add("buttons"); else if (d.Kind == DeedKind.Plate) Flags.Add("plate"); else if (d.Kind == DeedKind.Take) { Carried = i; gripMirrored = d.Mirrored; }
+                else if (d.Kind == DeedKind.Put || d.Kind == DeedKind.Fit) { Carried = -1; ItemAt[i] = new Vector3(d.P.x, d.Y, d.P.y); ItemMirrored[i] = d.Mirrored; if (d.Kind == DeedKind.Fit) Flags.Add(Level.Items[i].Id); }
+            }
+        }
+        static List<Deed> Acts(IEnumerable<Deed> all) => all.Where(d => d.Kind != DeedKind.Crystal).ToList();      // a crystal is taken only once in all the worlds, so worlds are not compared by it
+
+        /// <summary>The visitor did something. In the present it is simply written down; in the past it splits the world, unless it is exactly what was done then.</summary>
+        Note Did(DeedKind kind, int dir = 0, Vector3 p = default, bool mirrored = false, Note why = null)
+        {
+            var d = new Deed { Kind = kind, Dir = dir, T = T, Round = Round, P = new Vector2(p.x, p.z), Y = p.y, Mirrored = mirrored }; var next = Here.Deeds.FirstOrDefault(x => x.At > Now && x.Kind != DeedKind.Crystal); Note note;
+            if (next != null && next.Same(d)) { T = next.T; note = Write(Fact.Same, (int)kind, dir); }
+            else if (Now >= Here.Edge - 0.1) { Here.Deeds.Add(d); note = Write((Fact)kind, dir, 0, why); }
+            else
+            {
+                var list = Here.Deeds.Where(x => x.At <= Now).Append(d).ToList(); var acts = Acts(list); int was = Here.Id; Keep();
+                var twin = kind == DeedKind.Crystal ? null : Verses.FirstOrDefault(v => { var a = Acts(v.Deeds); return a.Count >= acts.Count && !acts.Where((x, i) => !x.Same(a[i])).Any(); });
+                if (twin != null) { twin.Cut = false; Here = twin; T = Acts(twin.Deeds)[acts.Count - 1].T; note = Write(Fact.Same, (int)kind, dir); }
+                else
+                {
+                    Here = new Universe { Id = Verses.Max(v => v.Id) + 1, Parent = was, Deeds = list, T = T, Round = Round, Born = T, BornRound = Round, Edge = Now }; Verses.Insert(Verses.FindIndex(v => v.Id == was) + 1, Here);
+                    note = Write((Fact)kind, dir, 0, why ?? Notes.LastOrDefault(n => n.Kind == Fact.Back && n.Verse == was)); Write(Fact.Branch, Here.Id, was, note); Events.Enqueue(GameEvent.Fork);
+                }
+            }
+            Replay(); return note;
+        }
+        void Got(int i) { Shards.Add(i); Did(DeedKind.Crystal, i, ShardAt(i), false, Notes.LastOrDefault(n => n.Kind == Fact.Cage && n.Arg == i)); Events.Enqueue(GameEvent.Shard); }
+        /// <summary>A cage opened because of this. Its line names the crystal that was inside.</summary>
+        void Opened(Note why, string flag)
+        {
+            if (why.Kind == Fact.Same) return; foreach (var c in Level.Cages) if (c.Flag == flag) { int k = 0; for (int i = 1; i < Level.Shards.Length; i++) if ((Level.Shards[i].P - c.P).sqrMagnitude < (Level.Shards[k].P - c.P).sqrMagnitude) k = i; Write(Fact.Cage, k, 0, why); }
+        }
+
+        /// <summary>Remembers where I am, for the me that will come back here: x, y, z in centimetres, the way I look in degrees, the size in percent.</summary>
+        void Trace()
+        {
+            var u = Here; if (Now < u.Edge) return; u.Edge = Now; if (u.Track.Count == 0) u.TrackAt = Now;
+            while (u.TrackAt + u.Track.Count / Cells * Beat <= Now) { u.Track.Add((int)(Pos.x * 100)); u.Track.Add((int)(Pos.y * 100)); u.Track.Add((int)(Pos.z * 100)); u.Track.Add((int)(Mathf.Atan2(ahead.x, ahead.y) * Mathf.Rad2Deg)); u.Track.Add((int)(Size * 100)); }
+            if (u.Track.Count > Longest * Cells) { u.Track.RemoveRange(0, Longest / 4 * Cells); u.TrackAt += Longest / 4 * Beat; }
+        }
+        /// <summary>Another me at this moment. In the past it is the one I was then (mine). In a new branch it is the one who chose otherwise and lives on in the world this one came from.</summary>
+        public bool Other(out Vector3 p, out float yaw, out float size, out bool mine)
+        {
+            p = default; yaw = 0; size = 1; mine = Lag > 1; if (!Level.FourD) return false;
+            var u = mine ? Here : Verse(Here.Parent); while (u != null && Now < u.Birth) u = Verse(u.Parent); if (u == null) return false;
+            double k = (Now - u.TrackAt) / Beat; int i = (int)Math.Floor(k); if (i < 0 || (i + 2) * Cells > u.Track.Count) return false;
+            float f = (float)(k - i); int a = i * Cells, b = a + Cells; var t = u.Track; Vector3 At(int j) => new Vector3(t[j], t[j + 1], t[j + 2]) / 100;
+            p = Vector3.Lerp(At(a), At(b), f); yaw = Mathf.LerpAngle(t[a + 3], t[b + 3], f); size = Mathf.Lerp(t[a + 4], t[b + 4], f) / 100; return true;
         }
     }
 }

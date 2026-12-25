@@ -38,6 +38,10 @@ namespace Game5D.View
             clips[GameEvent.Doom] = Make("doom", 2.6f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.04f; return low * 2.2f + Tau(70 - 12 * t, t) * 0.35f; });
             clips[GameEvent.Power] = Make("power", 1.2f, t => (Tau(392, t) + Tau(587, t) * (t > 0.12f ? 1 : 0) + Tau(784, t) * (t > 0.24f ? 1 : 0) + Tau(1175, t) * (t > 0.36f ? 1 : 0)) * 0.15f);
             clips[GameEvent.Talk] = Make("talk", 0.22f, t => Tau(300 + 90 * Mathf.Sin(t * 60), t) * 0.16f); clips[GameEvent.Take] = Make("take", 0.25f, t => (Tau(520, t) + Tau(780, t) * (t > 0.07f ? 1 : 0)) * 0.16f); clips[GameEvent.Put] = Make("put", 0.2f, t => Tau(240 - 400 * t, t) * 0.3f);
+            clips[GameEvent.Round] = Make("round", 3.2f, t => (Tau(98, t) + Tau(147, t) * Mathf.Clamp01(t * 1.5f) + Tau(196 + 50 * t, t) * Mathf.Clamp01(t - 0.7f) + Tau(392 + 100 * t, t) * Mathf.Clamp01(t - 1.4f) * 0.6f) * 0.17f);
+            clips[GameEvent.Open] = Make("open", 0.9f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.12f; return low * 0.6f * Mathf.Clamp01(t * 4) + (Tau(147, t) + Tau(220, t) * Mathf.Clamp01(t * 5 - 0.5f) + Tau(294 + 30 * t, t) * Mathf.Clamp01(t * 5 - 1.5f)) * 0.14f; });
+            clips[GameEvent.Door] = Make("door", 0.8f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.2f; return low * 0.5f * Mathf.Clamp01(t * 5) + (Tau(294 + 120 * t, t) + Tau(441 + 180 * t, t) * Mathf.Clamp01(t * 4)) * 0.13f; });
+            clips[GameEvent.Cut] = Make("cut", 0.9f, t => { low += ((float)noise.NextDouble() * 2 - 1 - low) * 0.5f; return low * 0.35f * (noise.Next(9) < 4 ? 1 : 0.3f) + Tau(430 - 210 * t, t) * 0.17f; });
             clips[GameEvent.Win] = Make("win", 1.6f, t => (Tau(523, t) + Tau(659, t) * (t > 0.15f ? 1 : 0) + Tau(784, t) * (t > 0.3f ? 1 : 0) + Tau(1047, t) * (t > 0.45f ? 1 : 0)) * 0.16f);
         }
 
@@ -52,7 +56,7 @@ namespace Game5D.View
             var c = AudioClip.Create(name, d.Length, 1, Hz, false); c.SetData(d, 0); return c;
         }
 
-        public void Play(GameEvent e) => one.PlayOneShot(clips[e], 0.7f);
+        public void Play(GameEvent e) { if (clips.TryGetValue(e, out var clip)) one.PlayOneShot(clip, 0.7f); }
         public void Tick(bool playing, float rate)
         {
             music.volume = Mathf.MoveTowards(music.volume, playing ? 0.3f : 0.15f, Time.deltaTime);

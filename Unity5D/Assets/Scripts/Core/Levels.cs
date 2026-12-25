@@ -152,7 +152,7 @@ namespace Game5D
                     if (x * x + z * z > radius * radius || Random() > density(x, z) || Ground.Slope(x, z).magnitude > 0.7f || taken.Any(p => (p - new Vector2(x, z)).sqrMagnitude < gap * gap)) continue;
                     if (Boxes.Any(b => b.Skin != null && Mathf.Abs(b.P.x - x) < b.S.x / 2 + 2.5f && Mathf.Abs(b.P.z - z) < b.S.z / 2 + 2.5f)) continue;
                     taken.Add(new Vector2(x, z));
-                    if (pick < 0.68f) Tree(x, z, size, (int)(Random() * 3));
+                    if (pick < 0.68f) { if (Dna == null) Tree(x, z, size, (int)(Random() * 3)); else Plant(x, z, size); }
                     else Props.Add(new PropDef { Kind = pick < 0.9f ? PropKind.Bush : PropKind.Rock, P = Ground.On(x, z, pick < 0.9f ? 0 : -0.15f), Turn = Random() * 360, Size = pick < 0.9f ? size : size * 0.55f });
                 }
             }
@@ -167,7 +167,7 @@ namespace Game5D
         {
             var flats = new[] { new Vector3(0, 0, 40), new Vector3(-54, 2, 11), new Vector3(55, -14, 9), new Vector3(-46, -34, 9) };
             var g = new Ground((x, z) => (Hills(x, z) * 1.25f + Hill(x, z, 52, 30, 20, 6)) * Open(x, z, flats) + Mountains(x, z, 78));
-            var b = new Builder { Ground = g };
+            var b = new Builder { Ground = g }; var level = new Level { Name = TownName, FourD = true, StartHour = 16.6f, Spawn = g.On(0, -48), Portal = g.On(0, 0), Ground = g, Radius = 84 };
 
             // A town where nobody needs doors.
             const float wall = 31;
@@ -176,55 +176,17 @@ namespace Game5D
             for (int i = -14; i <= 14; i++) foreach (int k in new[] { -1, 1 })
             { b.Box("Stone", i * 2, 5, k * (wall - 0.6f), 1, 0.8f, 1.2f, Kind.Decor); b.Box("Stone", k * (wall - 0.6f), 5, i * 2, 1.2f, 0.8f, 1, Kind.Decor); }
 
-            b.House(-16, -13, 9, 7.5f, 3.2f, -1); b.House(-4, -21, 6.5f, 5.5f, 3, -1); b.House(17, -20, 6, 7.5f, 3, -1); b.House(-21, 4, 6, 7, 3, -1); b.House(22, -3, 6, 7.5f, 3.4f, -1); b.House(-20, 19, 8, 6.5f, 3, -1);
-            // A closed chest on the square.
-            b.Box("Chest", 9, 0, -7, 2, 1.3f, 2);
-            // The violet vault: solid in W too, with one narrow slit.
-            b.Ring("Violet", 18, -0.2f, 13, 8, 4, 8, 0.7f, 3, 0.4f, 9, Kind.Wall4); b.Box("Violet", 18, 3.8f, 13, 8.4f, 0.5f, 8.4f, Kind.Wall4);
-            // A rock in the woods with a room inside.
-            float ry = g.At(-54, 2) - 0.5f;
-            b.Ring("Rock", -54, ry, 2, 11, 4.4f, 11, 2.6f); b.Box("Rock", -54, ry + 4.4f, 2, 9.4f, 1.6f, 9.6f); b.Box("Rock", -53.2f, ry + 6, 2.6f, 6, 1.2f, 6.4f); b.Box("Rock", -59.5f, ry, 4, 3, 2.6f, 6); b.Box("Rock", -51, ry, -3.8f, 6, 3, 2.6f);
-            // The keep: stone outside, violet inside, a chest in the middle.
-            b.Ring("Stone", -1, -0.4f, 19, 17, 7.4f, 15, 1); b.Ring("Violet", -1, -0.2f, 19, 8, 4, 8, 0.7f, 2, 0.4f, 9, Kind.Wall4); b.Box("Violet", -1, 3.8f, 19, 8.4f, 0.5f, 8.4f, Kind.Wall4);
-            b.Box("Chest", -1, 0, 18, 2, 1.3f, 2);
-            for (int i = -4; i <= 4; i++) foreach (int k in new[] { -1, 1 }) b.Box("Stone", -1 + i * 2, 7, 19 + k * 7, 1, 0.8f, 1, Kind.Decor);
-
-            // Flying: a closed room on a pole.
-            b.Box("Stone", 9, -0.3f, -25, 1.3f, 12.3f, 1.3f); b.Box("Floor", 9, 12, -25, 5, 0.3f, 5); b.Ring("Wall", 9, 12.3f, -25, 5, 3, 5, 0.3f); b.Box("Planks", 9, 15.3f, -25, 5.6f, 0.3f, 5.6f);
-            foreach (int i in new[] { -1, 1 }) foreach (int k in new[] { -1, 1 }) b.Box("Beam", 9 + i * 2.5f, 12.1f, -25 + k * 2.5f, 0.34f, 3.3f, 0.34f, Kind.Decor);
-            // Several fingers: three buttons, each in its own closed glass case.
-            var buttons = Enumerable.Range(0, 3).Select(i => new Vector3(-11 + 2.2f * Mathf.Sin(i * 2.094f), 1, -3.5f + 2.2f * Mathf.Cos(i * 2.094f))).ToArray();
-            foreach (var p in buttons) b.Case(p); b.Cage(-6, -4.5f, "buttons");
-            // The mirror: a left glove, and a place for a right one.
-            var glove = new Vector3(13, 1, 23); var mould = new Vector3(21, 1, 23); b.Case(glove); b.Case(mould); b.Cage(25, 21, "glove");
-            // The giant's stone, in the field east of the town.
-            b.Box("Stone", 54, -0.35f, -14, 3.4f, 0.5f, 3.4f); b.Cage(59, -14, "plate");
-            // A violet house for mice, in the field to the south-west.
-            b.Ring("Violet", -46, -0.2f, -34, 8, 3, 8, 0.7f, 1, 0.8f, 1, Kind.Wall4); b.Box("Violet", -46, 2.8f, -34, 8.4f, 0.5f, 8.4f, Kind.Wall4);
+            b.House(-4, -21, 6.5f, 5.5f, 3, -1); b.House(17, -20, 6, 7.5f, 3, -1); b.House(-21, 4, 6, 7, 3, -1); b.House(22, -3, 6, 7.5f, 3.4f, -1); b.House(-20, 19, 8, 6.5f, 3, -1);
+            level.Shards = new[] {
+                Hide(b, level, Riddle.House, -16, -13), Hide(b, level, Riddle.Chest, 9, -7), Hide(b, level, Riddle.Vault, 18, 13), Hide(b, level, Riddle.Rock, -54, 2), Hide(b, level, Riddle.Keep, -1, 19),
+                Hide(b, level, Riddle.Sky, 9, -25), Hide(b, level, Riddle.Buttons, -11, -3.5f), Hide(b, level, Riddle.Mirror, 17, 23), Hide(b, level, Riddle.Giant, 54, -14), Hide(b, level, Riddle.Mouse, -46, -34) };
 
             var trails = new[] { Line(0, -70, 0, -32), Line(0, -30, 0, 10), Line(-30, 2, 28, 2), Line(-32, 2, -47, 2), Line(-8, 2, -14, -8), Line(6, 2, 13, 12), Line(32, 2, 40, -4, 52, -13), Line(-36, 2, -40, -20, -40, -34) };
             float Path(float x, float z) => Mathf.Max(Trail(x, z, trails, 1.3f), 1 - Smooth(8.5f, 10, Dist(x, z, 0, 0)));
             b.Wild(1500, 80, 3.4f, (x, z) => Path(x, z) > 0.02f || Mathf.Max(Mathf.Abs(x), Mathf.Abs(z)) < 36 && !(Mathf.Abs(x) > 24 && Mathf.Abs(z) > 24 && Mathf.Abs(x) < 28 && Mathf.Abs(z) < 28) || Dist(x, z, -54, 2) < 10 || Dist(x, z, 0, -48) < 5 || Dist(x, z, 55, -14) < 9 || Dist(x, z, -46, -34) < 9
                 ? 0 : 0.15f + 0.85f * Smooth(0.35f, 0.6f, Mathf.PerlinNoise(x * 0.055f + 30, z * 0.055f + 11)));
 
-            return new Level
-            {
-                Name = "עיר בלי דלתות", FourD = true, StartHour = 16.6f, Spawn = g.On(0, -48), SpawnYaw = 0, Portal = g.On(0, 0), Ground = g, Radius = 84, Path = Path,
-                Boxes = b.Boxes.ToArray(), Props = b.Props.ToArray(),
-                Shards = new[] {
-                    new ShardDef { P = new Vector3(-16, 1.2f, -13), HintAt = new Vector3(-16, 0, -13), HintR = 9, Hint = "אין דלת. מחזיקים Shift ונכנסים דרך הקיר" },
-                    new ShardDef { P = new Vector3(9, 0.65f, -7), HintAt = new Vector3(9, 0, -7), HintR = 5, Hint = "התיבה סגורה בתלת־ממד. F מושיט יד סביב הדופן ומוציא מה שבפנים" },
-                    new ShardDef { P = new Vector3(18, 1, 13), HintAt = new Vector3(18, 0, 13), HintR = 9, Hint = "קיר סגול קיים גם בממד הרביעי. E מסובב אותך לצד הדק, ואז נכנסים בחריץ" },
-                    new ShardDef { P = new Vector3(-54, g.At(-54, 2) + 1, 2), HintAt = new Vector3(-54, 0, 2), HintR = 13, Hint = "יש חדר בתוך הסלע. עם Shift רואים מה יש בתוך כל דבר" },
-                    new ShardDef { P = new Vector3(-1, 0.65f, 18), HintAt = new Vector3(-1, 0, 19), HintR = 12, Hint = "כאן צריך כמה כוחות: Shift, אחר כך E, ובסוף F" },
-                    new ShardDef { P = new Vector3(9, 13.2f, -25), HintAt = new Vector3(9, 0, -25), HintR = 8, Hint = "חדר סגור באוויר. מחזיקים Shift, מסתכלים למעלה והולכים: מחוץ לעולם אין כוח משיכה" },
-                    new ShardDef { P = new Vector3(-6, 1, -4.5f), HintAt = new Vector3(-11, 0, -3.5f), HintR = 7, Hint = "שלושה כפתורים סגורים, וצריך ללחוץ על כולם יחד. עומדים באמצע: F שולח אצבע לכל אחד" },
-                    new ShardDef { P = new Vector3(25, 1, 21), HintAt = new Vector3(18, 0, 22), HintR = 10, Hint = "הכפפה היא תמונת הראי של המקום שלה. לוקחים אותה (F), מסתובבים פעמיים (E, E) ומניחים" },
-                    new ShardDef { P = new Vector3(59, 1, -14), HintAt = new Vector3(55, 0, -14), HintR = 9, Hint = "האבן הזאת שוקעת רק תחת ענק. Q משנה כמה ממך נמצא בעולם הזה" },
-                    new ShardDef { P = new Vector3(-48, 0.8f, -34), HintAt = new Vector3(-46, 0, -34), HintR = 10, Hint = "קיר סגול עם חור של עכבר. Q עושה אותך קטן" } },
-                Items = new[] { new ItemDef { Id = "glove", P = glove } }, Slots = new[] { new SlotDef { Item = "glove", P = mould, Mirrored = true } }, Buttons = buttons, Plate = new Vector3(54, 0.15f, -14),
-                Cages = b.Cages.ToArray(),
-            };
+            level.Path = Path; level.Boxes = b.Boxes.ToArray(); level.Props = b.Props.ToArray(); level.Cages = b.Cages.ToArray(); return level;
         }
     }
 }

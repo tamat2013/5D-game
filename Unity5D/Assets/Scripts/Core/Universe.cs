@@ -9,13 +9,21 @@ namespace Game5D
     public static class Era
     {
         public const int Dawn = 0, Beasts = 1, Stone = 2, Ancient = 3, Village = 4, City = 5, Future = 6, After = 7, Ruin = 8, Count = 9;
-        public const float Long = 400, End = 8 * Long - 1;      // seconds of world time
+        public const float Long = 400, Round = 8 * Long;      // seconds of world time. After one round of all the ages everything begins again: time has no first day and no last one
         public static readonly string[] Names = { "שחר העולם", "ימי הדינוזאורים", "ימי האדם הקדמון", "העת העתיקה", "ימי הכפרים", "ימי הערים", "העתיד הרחוק", "אחרי כולם", "אחרי החורבן" };
         public static int At(float t, float end = float.MaxValue) => t > end ? Ruin : Mathf.Clamp((int)(t / Long), 0, After);
         public static float Start(int era) => era * Long + 160;
         public static int Mask(params int[] eras) { int m = 0; foreach (int e in eras) m |= 1 << e; return m; }
         public static int From(int a, int b) { int m = 0; for (int e = a; e <= b; e++) m |= 1 << e; return m; }
         public const int All = -1;
+
+        /// <summary>A moment counted from round 0: as far back or as far on as one likes.</summary>
+        public static double Sum(int round, float t) => round * (double)Round + t;
+        /// <summary>The same moment as a round and a time inside it.</summary>
+        public static float Wrap(double at, out int round) { round = (int)Math.Floor(at / Round); float t = (float)(at - round * (double)Round); if (t < Round) return t; round++; return 0; }
+        /// <summary>A time between two times, by the short way around.</summary>
+        public static float Blend(float a, float b, float k) => Mathf.Repeat(a + (Mathf.Repeat(b - a + Round / 2, Round) - Round / 2) * k, Round);
+        public static string Turn(int round) => round == 0 ? "" : round == 1 ? "הגלגול הבא" : round == -1 ? "הגלגול הקודם" : round > 0 ? $"{round} גלגולים קדימה" : $"{-round} גלגולים אחורה";
 
         // The first year of every age; the last number is the end of time.
         static readonly double[] years = { -4.5e9, -2.3e8, -3e5, -4000, 900, 1850, 2150, 9000, 90000 };
@@ -37,6 +45,12 @@ namespace Game5D
         public int Seed = 5, Biome, Folk, Land, Near = 1;      // Near: the arm of the river that feeds the town, -1 west or 1 east
         public float Peace = 0.5f, Tech, Life = 0.5f, Heat, Strange, Gravity = 1, Giant, Hue;
         public Dna Clone() => (Dna)MemberwiseClone();
+        /// <summary>The same place in another round of time: the same hills and the same river, with other colours, and people who learn at another speed.</summary>
+        public Dna In(int round)
+        {
+            if (round == 0) return this; var dice = new Dice(Dice.Mix(Seed, round)); var d = Clone();
+            d.Tech = Mathf.Clamp(Tech + dice.Range(-1.2f, 1.2f), -1.5f, 1.5f); d.Heat = Mathf.Clamp(Heat + dice.Range(-0.5f, 0.5f), -0.8f, 0.8f); d.Strange = Mathf.Max(Strange, 0.5f); d.Hue = Hue + dice.Range(-0.3f, 0.3f); return d;
+        }
     }
 
     /// <summary>One place in the endless land. Every universe has the same places; what became of them is different.</summary>
@@ -45,10 +59,20 @@ namespace Game5D
     /// <summary>One universe: a list of things that were done, and its own clock, which goes on when nobody is there. All the rest follows from these.</summary>
     [Serializable] public class Universe
     {
-        public int Id, Parent; public List<Deed> Deeds = new List<Deed>(); public float T, Flow = 1, Born;      // Born: when it split from its parent
-        [NonSerialized] public Dictionary<int, History> Made;
-        public Deed Cause => Deeds.Count == 0 ? null : Deeds[Deeds.Count - 1];
-        public History In(Land land) { Made ??= new Dictionary<int, History>(); if (!Made.TryGetValue(land.Id, out var h)) Made[land.Id] = h = new History(land.Dna, Deeds.Where(d => d.Land == land.Id)); return h; }
+        public int Id, Parent, Round, BornRound; public List<Deed> Deeds = new List<Deed>(); public float T, Flow = 1, Born;      // Born: when it split from its parent
+        public double Edge, TrackAt; public bool Cut; public List<int> Track = new List<int>();      // Edge: the last moment that was lived here; Cut: the branch was pruned; Track: where the visitor was, every half second from TrackAt on
+        [NonSerialized] public double Seen;      // up to when the chronicle knows what my deeds did here while I was away
+        [NonSerialized] public Dictionary<(int, int), History> Made;
+        /// <summary>The deed that split it from its parent.</summary>
+        public Deed Cause => Parent == 0 ? null : Deeds.FirstOrDefault(d => d.At >= Birth);
+        public double At { get => Era.Sum(Round, T); set => T = Era.Wrap(value, out Round); }
+        public double Birth => Era.Sum(BornRound, Born);
+        /// <summary>One round of the history of one land. Every round begins from the same first day.</summary>
+        public History In(Land land, int round)
+        {
+            Made ??= new Dictionary<(int, int), History>(); if (Made.TryGetValue((land.Id, round), out var h)) return h; if (Made.Count > 12) Made.Clear();
+            return Made[(land.Id, round)] = new History(land.Dna.In(round), Deeds.Where(d => d.Land == land.Id && d.Round == round));
+        }
     }
 
     /// <summary>A small repeatable source of chance.</summary>

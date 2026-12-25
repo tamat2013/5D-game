@@ -43,7 +43,7 @@ public partial class LevelBotTests
         }
         Fail("time does not get to " + what);
     }
-    float ToHour(float hour) { float a = Mathf.Repeat(hour - g.Hour, 24) * Level.Day / 24; return a > Level.Day / 2 && g.T + a - Level.Day > 0 || g.T + a > Era.End ? a - Level.Day : a; }
+    float ToHour(float hour) { float a = Mathf.Repeat(hour - g.Hour, 24) * Level.Day / 24; return a > Level.Day / 2 && g.T + a - Level.Day > 0 || g.T + a > Era.Round ? a - Level.Day : a; }
     void Leap(Vector2 to, string what)
     {
         for (int i = 0; i < 260; i++)
@@ -134,7 +134,49 @@ public partial class LevelBotTests
     [Test] public void Universes_GoOnTheWayTheyWereLeft()
     {
         g = new Simulation(); Push(-1); var a = g.Here; Travel(new Vector2(4, 36), "beside the hill", 1); Wait(120, new MoveInput { Dir = Vector2.right, Face = Vector2.right }); Assert.Greater(g.Flow, 0); GoTo(g.Verse(1)); float t = a.T; g.Background(60); Assert.Greater(a.T, t + 20, "it went on"); t = g.T; Wait(30); Assert.AreEqual(t, g.T, "here time waits for me");
-        g.Background(9000); Assert.AreEqual(Era.End, a.T); Assert.Greater(g.Look(a, a.T).Ruin, 0.9f, "nobody stopped the giant there"); Assert.Less(g.S.Ruin, 0.01f, "and this world is in peace");
+        while (a.At < 2800) g.Background(20); Assert.Greater(g.Look(a, a.At).Ruin, 0.9f, "nobody stopped the giant there"); Assert.Less(g.S.Ruin, 0.01f, "and this world is in peace");
+        g.Background(9000); Assert.Greater(a.Round, 1, "time there has no end"); Assert.That(a.T, Is.InRange(0, Era.Round)); a.Flow = -3; g.Background(9000); Assert.Less(a.Round, -1, "and no beginning");
+    }
+
+    // ---------- time without a first day and without a last one ----------
+    [Test] public void Endless_TheEndFlowsIntoTheBeginning()
+    {
+        foreach (int dir in new[] { -1, 0, 1 })
+        {
+            var u = new Universe { Id = 1 }; if (dir != 0) { u.Deeds.Add(Stone(dir, 1500)); u.Deeds.Add(Pillar(dir + 2, 1600)); u.Deeds.Add(new Deed { Kind = DeedKind.Seed, T = 1300, P = new Vector2(30, 0) }); }
+            var land = new Land(); var spots = new[] { new Vector2(30, 0) }; Snap At(double at) { float t = Era.Wrap(at, out int round); return u.In(land, round).At(t, spots); }
+            foreach (int round in new[] { -2, -1, 0, 1 })
+            {
+                var last = At(round * (double)Era.Round + 3100); if (round == 0 && dir != 0) Assert.AreEqual(dir, last.Stone, 0.01f, "the stone lies where it was pushed to"); else Assert.AreEqual(0, last.Stone, "in another round nobody pushed it");
+                for (float t = 3100; t < 3300; t += 0.25f) { var s = At(round * (double)Era.Round + t); for (int i = 0; i < 13; i++) Assert.Less(Mathf.Abs(s.V[i] - last.V[i]), i == 6 ? 0.4f : 0.12f, $"no jump, number {i}, round {round}, second {t}"); Assert.Less(Mathf.Abs(s.Trees[0] - last.Trees[0]), 0.4f); last = s; }
+                Assert.AreEqual(0, last.Stone, 1e-5f); Assert.AreEqual(0, last.Town, 1e-5f, "a new world");
+            }
+        }
+    }
+    [Test] public void Endless_TimeCanBeWalkedPastTheEndAndBeforeTheBeginning()
+    {
+        foreach (int way in new[] { -1, 1 })
+        {
+            var save = Simulation.New(); save.Verses[0].T = way > 0 ? Era.Round - 8 : 8; save.Verses[0].Deeds.Add(Stone(1, 900)); g = new Simulation(save); Assert.AreEqual(way > 0 ? 1 : 0, Mathf.Abs(g.S.Stone) > 0.01f ? 1 : 0); var land = g.Land; double was = g.Now; bool told = false;
+            for (int i = 0; i < 3000 && Mathf.Abs((float)(g.Now - was)) < 40; i++)
+            {
+                double now = g.Now; var d = i % 80 < 40 ? Vector2.right : Vector2.left; g.Step(Dt, new MoveInput { Dir = d, Face = d * way }); while (g.Events.Count > 0) told |= g.Events.Dequeue() == GameEvent.Round;
+                Assert.GreaterOrEqual((g.Now - now) * way, 0, "time never jumps back"); Assert.Less(Mathf.Abs((float)(g.Now - now)), 1); Assert.That(g.T, Is.InRange(0, Era.Round));
+            }
+            Assert.AreEqual(way > 0 ? 1 : -1, g.Round, Where); Assert.IsTrue(told); Assert.AreSame(land, g.Land); Assert.AreEqual(0, g.S.Stone, "there the stone was never pushed"); Assert.AreEqual(1, g.Verses.Count, "walking through time alone makes no new world");
+        }
+    }
+    [Test] public void Endless_ADeedInAnotherRoundIsRememberedThere()
+    {
+        var save = Simulation.New(); save.Verses[0].Round = 5; g = new Simulation(save); Assert.AreEqual(5, g.Round); Push(-1); var u = g.Here; Assert.AreEqual(5, u.BornRound); Assert.AreEqual(5, u.Cause.Round); Assert.AreEqual(u.Birth, u.Cause.At, 0.01);
+        Travel(new Vector2(4, 40), "beside the hill", 1); Time5(g.T + 60); Assert.AreEqual(-1, g.S.Stone, 0.01f); Assert.AreEqual(0, g.Look(u, 4 * (double)Era.Round + g.T).Stone, "not in the round before"); Assert.AreEqual(-1, g.Look(u, g.Now).Stone, 0.01f);
+        g = new Simulation(JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(g.Save()))); Assert.AreEqual(5, g.Round); Assert.AreEqual(-1, g.S.Stone, 0.01f, "and it is saved");
+        GoTo(g.Verse(1)); Assert.AreEqual(5, g.Round); Assert.AreEqual(0, g.S.Stone);
+    }
+    [Test] public void Endless_TimesAreBlendedByTheShortWay()
+    {
+        Assert.AreEqual(5, Era.Blend(Era.Round - 5, 15, 0.5f), 0.01f); Assert.AreEqual(Era.Round - 5, Era.Blend(5, Era.Round - 15, 0.5f), 0.01f); Assert.AreEqual(1500, Era.Blend(1000, 2000, 0.5f), 0.01f);
+        foreach (double at in new[] { -1e-9, -0.001, 0, 3199.99999, 3200, -3200, 1e6, -1e6 }) { float t = Era.Wrap(at, out int round); Assert.That(t >= 0 && t < Era.Round, at + " " + t); Assert.AreEqual(at, Era.Sum(round, t), 0.001); }
     }
 
     // ---------- the whole land ----------

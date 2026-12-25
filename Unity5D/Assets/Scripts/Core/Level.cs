@@ -36,7 +36,7 @@ namespace Game5D
     }
     public class ShardDef
     {
-        public Vector3 P; public Func<float, Vector3> Move; public string Hint;      // Hint is shown near it until it is taken
+        public Vector3 P; public Func<float, Vector3> Move; public string Hint, Place = "", How = ""; public Riddle Riddle;      // Hint is shown near it until it is taken; Place and How are for the chronicle: where it was, and how it was taken
         public Vector3 HintAt; public float HintR = 14; public int Eras = Era.All; public bool Between;      // Between: solid only on the way from one world to another
         public Vector3 At(float t) => Move == null ? P : P + Move(t);
     }
@@ -69,7 +69,7 @@ namespace Game5D
     public class Level
     {
         public const float Day = 80;       // one day of the world, in seconds of world time
-        public string Name;
+        public string Name; public int Theme;      // Theme: the look of a world of the visitor
         /// <summary>Special mode: a geometric 4D visitor (x, y, z, w) in the 3D world. The regular game has a normal 3D hero.</summary>
         public bool FourD;
         public Vector3 Spawn, Portal; public float SpawnYaw, Radius = 90, StartHour = 8;
@@ -83,6 +83,6 @@ namespace Game5D
         public Func<float, float> Water = t => -50;            // height of all water at world time t
         public float HighWater = -50;
         public Func<float, float, float> Path = (x, z) => 0;   // 0 = grass, 1 = trodden earth
-        public float Hour(float t) => FourD ? StartHour : Mathf.Repeat(StartHour + t * 24 / Day, 24);
+        public float Hour(float t) => FourD ? StartHour + 1.2f * Mathf.Sin(t / 90) : Mathf.Repeat(StartHour + t * 24 / Day, 24);
     }
 }

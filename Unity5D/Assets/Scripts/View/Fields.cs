@@ -76,10 +76,10 @@ namespace Game5D.View
                 for (int i = -ring; i <= ring && budget > 0; i++) for (int j = -ring; j <= ring && budget > 0; j++)
                     if (Mathf.Max(Mathf.Abs(i), Mathf.Abs(j)) == ring && grown.Add((ci + i, cj + j))) { Plant(ci + i, cj + j); budget--; }
         }
-        static readonly float[] grass = { 1, 0.8f, 0.07f, 0.1f, 0.6f, 0.35f, 0.08f, 1.1f, 0.45f, 0.9f };
+        static readonly float[] grass = { 1, 0.8f, 0.07f, 0.1f, 0.6f, 0.35f, 0.08f, 1.1f, 0.45f, 0.9f }, grass4 = { 1, 0.12f, 0.1f, 0.6f };
         void Plant(int ci, int cj)
         {
-            float lush = sim.Level.Dna == null ? 1 : grass[sim.Level.Dna.Biome] * (0.5f + 0.5f * sim.Level.Dna.Life);
+            float lush = sim.Level.FourD ? grass4[sim.Level.Theme] : grass[sim.Level.Dna.Biome] * (0.5f + 0.5f * sim.Level.Dna.Life);
             float x0 = ci * Cell, z0 = cj * Cell; if (new Vector2(x0, z0).magnitude > 118) return;
             var rnd = new System.Random(ci * 7919 + cj * 104729); float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
             var land = sim.Level.Ground; float shore = sim.Level.HighWater + 0.28f; var cell = new Rect(x0, z0, Cell, Cell);

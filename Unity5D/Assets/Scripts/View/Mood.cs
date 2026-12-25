@@ -28,7 +28,7 @@ namespace Game5D.View
         static readonly Mood dawn = Of(C(0.3f, 0.2f, 0.16f), C(0.23f, 0.18f, 0.18f), C(0.3f, 0.2f, 0.17f), C(0.17f, 0.14f, 0.16f), C(1, 0.55f, 0.1f), C(0.9f, 0.15f, 0.02f), C(0.95f, 0.36f, 0.2f), 0.85f, 1),
             ruin = Of(C(0.22f, 0.17f, 0.16f), C(0.28f, 0.25f, 0.25f), C(0.36f, 0.32f, 0.31f), C(0.2f, 0.18f, 0.19f), C(0.65f, 0.2f, 0.12f), C(0.22f, 0.04f, 0.05f), C(0.75f, 0.3f, 0.28f), 0.85f, 0.35f);
 
-        static Mood Mix(Mood a, Mood b, float k) => new Mood { Leaf = Color.Lerp(a.Leaf, b.Leaf, k), Grass = Color.Lerp(a.Grass, b.Grass, k), Sand = Color.Lerp(a.Sand, b.Sand, k), Rock = Color.Lerp(a.Rock, b.Rock, k),
+        public static Mood Mix(Mood a, Mood b, float k) => new Mood { Leaf = Color.Lerp(a.Leaf, b.Leaf, k), Grass = Color.Lerp(a.Grass, b.Grass, k), Sand = Color.Lerp(a.Sand, b.Sand, k), Rock = Color.Lerp(a.Rock, b.Rock, k),
             Shallow = Color.Lerp(a.Shallow, b.Shallow, k), Deep = Color.Lerp(a.Deep, b.Deep, k), Air = Color.Lerp(a.Air, b.Air, k), Tint = Mathf.Lerp(a.Tint, b.Tint, k), Fire = Mathf.Lerp(a.Fire, b.Fire, k) };
         static Color Turn(Color c, float hue, float full = 1) { Color.RGBToHSV(c, out var h, out var s, out var v); return Color.HSVToRGB(Mathf.Repeat(h + hue, 1), Mathf.Clamp01(s * full), v); }
 
@@ -50,16 +50,24 @@ namespace Game5D.View
             return m;
         }
 
-        /// <summary>The mood at a moment: one age melts into the next, and a destroyed world grows dark.</summary>
-        public static Mood Of(Dna d, Snap s) { var m = Of(d, s.T); return s.Ruin < 0.01f ? m : Mix(m, Mix(ruin, At(d, Era.After), 0.15f), s.Ruin); }
-        static Mood Of(Dna d, float t)
+        static readonly Mood autumn = Of(C(0.93f, 0.45f, 0.14f), C(0.62f, 0.66f, 0.27f), C(0.86f, 0.7f, 0.45f), grey, sea, deep, C(0.8f, 0.92f, 1), 0);
+        /// <summary>The colours of a small painted planet: a biome of the endless game, or a look of the visitor's worlds.</summary>
+        public static Mood Planet(int mode, int look) => mode == 0 ? biomes[Mathf.Clamp(look, 0, biomes.Length - 1)] : look == 0 ? autumn : Town(look);
+        /// <summary>The colours around the visitor, when it is not autumn: winter, desert, and a purple night.</summary>
+        public static Mood Town(int theme) => biomes[theme == 1 ? Dna.Ice : theme == 2 ? Dna.Desert : Dna.Mushroom];
+
+        /// <summary>The mood at a moment: one age melts into the next, the last one into the first of the next round, and a destroyed world grows dark.</summary>
+        public static Mood Of(Dna d, Snap s, int round) { var m = Of(d, s.T, round); return s.Ruin < 0.01f ? m : Mix(m, Mix(ruin, At(In(d, round), Era.After), 0.15f), s.Ruin); }
+        static Mood Of(Dna d, float t, int round)
         {
-            int era = Era.At(t);
-            float into = t - era * Era.Long, left = Era.Long - into; const float soft = 30; var m = At(d, era);
-            if (into < soft && era > 0) return Mix(m, At(d, era - 1), 0.5f - 0.5f * into / soft);
-            if (left < soft && era < Era.After) return Mix(m, At(d, era + 1), 0.5f - 0.5f * left / soft);
+            int era = Era.At(t); var here = In(d, round);
+            float into = t - era * Era.Long, left = Era.Long - into; const float soft = 30; var m = At(here, era);
+            if (into < soft) return Mix(m, era > 0 ? At(here, era - 1) : At(In(d, round - 1), Era.After), 0.5f - 0.5f * into / soft);
+            if (left < soft) return Mix(m, era < Era.After ? At(here, era + 1) : dawn, 0.5f - 0.5f * left / soft);
             return m;
         }
+        static readonly Dictionary<(Dna, int), Dna> rounds = new Dictionary<(Dna, int), Dna>();
+        static Dna In(Dna d, int round) { if (round == 0) return d; if (rounds.TryGetValue((d, round), out var other)) return other; if (rounds.Count > 8) rounds.Clear(); return rounds[(d, round)] = d.In(round); }
 
         // How much of every colour family a material takes, and how bright.
         static readonly Dictionary<string, float> leaves = new Dictionary<string, float> { ["Leaf"] = 1, ["LeafB"] = 1.35f, ["LeafDark"] = 0.6f, ["Cactus"] = 1, ["Pine"] = 0.85f, ["PineB"] = 1.15f, ["PineDark"] = 0.55f, ["Leaves"] = 1, ["Ivy"] = 0.9f, ["Fern"] = 1, ["Needles"] = 0.85f, ["Blossom"] = 1.2f };

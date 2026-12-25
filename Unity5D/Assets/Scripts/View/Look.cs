@@ -139,7 +139,7 @@ namespace Game5D.View
                 var air = Air * Mathf.Lerp(0.16f, 1, day); horizon = Color.Lerp(horizon, air, Air.a * 0.8f); top = Color.Lerp(top, air * Rgb(0.55f, 0.6f, 0.8f), Air.a * 0.55f); light = Color.Lerp(light, Rgb(Air.r, Air.g, Air.b), Air.a * 0.3f);
                 if (r) sky.SetColor("_CloudLit", Color.Lerp(sky.GetColor("_CloudLit"), air, Air.a * 0.5f));
             }
-            var shine = moon ? light * 0.6f : light; sky.SetColor("_Top", top); sky.SetColor("_Horizon", horizon); sky.SetColor("_Ground", ground); sky.SetColor("_Sun", shine);
+            var shine = moon ? light * 0.6f : light; sky.SetColor("_Top", top); sky.SetColor("_Horizon", horizon); sky.SetColor("_Ground", Color.Lerp(ground, horizon, Mathf.Min(0.8f, Air.a * 2))); sky.SetColor("_Sun", shine);
             // The light goes out while the sun and the moon change places at the horizon.
             sun.transform.rotation = Quaternion.LookRotation(moon ? new Vector3(up.x, up.y, -up.z) : -up); sun.color = light; sun.intensity = Mathf.SmoothStep(0, 1, h / 0.16f) * (moon ? r ? 0.8f : 0.5f : r ? 3.2f : 1.55f);
             Shader.SetGlobalVector("_SunDir", -sun.transform.forward); Shader.SetGlobalVector("_AirColor", horizon.linear); Shader.SetGlobalVector("_AirSun", (shine * Mathf.Lerp(0.25f, 1, day)).linear); Shader.SetGlobalFloat("_Night", Night);

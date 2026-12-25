@@ -5,12 +5,24 @@ using UnityEngine;
 
 namespace Game5D
 {
-    public enum DeedKind { Stone, Pillar, Seed, Giant }
+    public enum DeedKind { Stone, Pillar, Seed, Giant, Press, Plate, Take, Put, Fit, Crystal }      // from Press on: deeds of the visitor
+    /// <summary>Everything that can happen. It begins with the deeds, in the order of DeedKind.</summary>
+    public enum Fact { Stone, Pillar, Seed, Giant, Press, Plate, Take, Put, Fit, Crystal,
+        Dry, Full, Green, Bare, Frost, Thaw, Village, Nobody, Left, Tower, Bridge, Colony, Ruin, Saved, Asleep, Tree, TreeDead, Lost, Renew,      // what the world does by itself, or because of a deed
+        Began, Branch, Same, Back, Pick, Light, Talk, Cross, Door, Pass, Prune, Cage, Win }
+    /// <summary>Something that happens in one round of one land, and the thing that caused it.</summary>
+    public class Happen
+    {
+        public Fact Kind; public float T; public int Arg; public Vector2 P; public Happen Why;
+        /// <summary>A deed of the player stands at the beginning of its causes.</summary>
+        public bool Mine => Why == null ? Kind <= Fact.Giant : Why.Mine;
+    }
     /// <summary>One thing the player did to the world, at one moment of world time. Dir: Stone -1 west or 1 east; Pillar 0 north, 1 east, 2 south, 3 west.</summary>
     [Serializable] public class Deed
     {
-        public DeedKind Kind; public int Land, Dir; public float T; public Vector2 P;
-        public bool Same(Deed d) => Kind == d.Kind && Land == d.Land && Dir == d.Dir && Mathf.Abs(T - d.T) < 6 && (P - d.P).magnitude < 1;
+        public DeedKind Kind; public int Land, Dir, Round; public float T, Y; public Vector2 P; public bool Mirrored;      // Y, Mirrored: only for things that the visitor carries; there Dir is the thing
+        public double At => Era.Sum(Round, T);
+        public bool Same(Deed d) => Kind == d.Kind && Land == d.Land && Dir == d.Dir && Mirrored == d.Mirrored && Math.Abs(At - d.At) < 6 && (P - d.P).magnitude < 1;
     }
 
     /// <summary>The state of one land at one moment: a point in the space of all possible worlds. Two such points can be measured and mixed.</summary>
@@ -27,7 +39,7 @@ namespace Game5D
         /// <summary>The point between two worlds.</summary>
         public static Snap Lerp(Snap a, Snap b, float k)
         {
-            var s = new Snap { T = Mathf.Lerp(a.T, b.T, k), Trees = new float[a.Trees.Length] };
+            var s = new Snap { T = Era.Blend(a.T, b.T, k), Trees = new float[a.Trees.Length] };
             for (int i = 0; i < N; i++) s.V[i] = Mathf.Lerp(a.V[i], b.V[i], k); for (int i = 0; i < s.Trees.Length; i++) s.Trees[i] = Mathf.Lerp(a.Trees[i], b.Trees[i], k); return s;
         }
         //                                 waterW waterE lifeW lifeE town tech  tower colony ruin old stone  fall      giant
@@ -39,13 +51,14 @@ namespace Game5D
         }
     }
 
-    /// <summary>The whole history of one land, from the first day to the last, computed from causes: where the water goes, what grows there, who comes to live there.
+    /// <summary>One round of the history of one land, from the first day to the last, computed from causes: where the water goes, what grows there, who comes to live there.
     /// The deeds of the player change the causes, and everything after them comes out different.</summary>
     public class History
     {
-        const float Dt = 4; const int Steps = (int)(Era.End / Dt) + 2;
-        public const float WaterMid = -0.9f, WaterHigh = -0.3f, WaterDry = -3.4f, Come = 980, Doom = 2650, Leave = 2950, Roll = 5, Topple = 3;
-        readonly float[,] row = new float[Steps, Snap.Rows]; readonly float[] old = new float[Steps]; readonly float[][] trees; readonly Deed[] deeds, seeds; readonly Dna dna;
+        const float Dt = 4; const int Steps = (int)(Era.Round / Dt) + 1;
+        public const float WaterMid = -0.9f, WaterHigh = -0.3f, WaterDry = -3.4f, Come = 980, Doom = 2650, Leave = 2950, Melt = Era.Round - 40, Roll = 5, Topple = 3;
+        static readonly float[] first = { WaterMid, WaterMid, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0 };      // what every round begins with
+        readonly float[,] row = new float[Steps, Snap.Rows]; readonly float[] old = new float[Steps]; readonly float[][] trees; readonly Deed[] deeds, seeds; readonly Dna dna; List<Happen> facts;
 
         /// <summary>A cold age: the rivers freeze.</summary>
         public static float Ice(float t) => Soft(800, 850, t) * (1 - Soft(930, 975, t));
@@ -83,6 +96,59 @@ namespace Game5D
             }
         }
 
+        /// <summary>What happens in this round, in the order of time, and what caused what.</summary>
+        public List<Happen> Facts => facts ??= Tell();
+
+        List<Happen> Tell()
+        {
+            var all = new List<Happen>(); int near = dna.Near;
+            Happen Add(Fact kind, float t, Happen why = null, int arg = 0, Vector2 p = default) { var h = new Happen { Kind = kind, T = t, Why = why, Arg = arg, P = p }; all.Add(h); return h; }
+            Happen Did(DeedKind kind) { var d = deeds.FirstOrDefault(x => x.Kind == kind); return d == null ? null : Add((Fact)kind, d.T, null, d.Dir, d.P); }
+            Happen Last(Fact kind, float t, int arg) => all.LastOrDefault(h => h.Kind == kind && h.T <= t && h.Arg == arg);
+            Happen Dead(float t, int side) => Last(Fact.Bare, t, side) ?? Last(Fact.Dry, t, side);      // why nothing lives on this side
+            float First(int k, float line, bool up, float from = 0) { for (int i = (int)(from / Dt); i < Steps; i++) if (up ? row[i, k] > line : row[i, k] < line) return i * Dt; return -1; }
+
+            Happen stone = Did(DeedKind.Stone), pillar = Did(DeedKind.Pillar), giant = Did(DeedKind.Giant), village = null, end = null, ruin = null;
+            if (stone != null)
+            {
+                float t = First(stone.Arg < 0 ? 0 : 1, -2.15f, false); if (t >= 0) Add(Fact.Dry, t, stone, stone.Arg);
+                t = First(stone.Arg < 0 ? 1 : 0, -0.6f, true); if (t >= 0) Add(Fact.Full, t, stone, -stone.Arg);
+            }
+            for (int k = 2; k < 4; k++)
+            {
+                int side = k == 2 ? -1 : 1; float t = First(k, 0.4f, true); if (t < 0) continue;
+                Add(Fact.Green, t, Last(Fact.Full, t, side), side); t = First(k, 0.15f, false, t); if (t >= 0) Add(Fact.Bare, t, Last(Fact.Dry, t, side), side);
+            }
+            Add(Fact.Frost, 825); Add(Fact.Thaw, 955); float came = First(4, 0.2f, true), fell = First(8, 0.05f, true), late = Come + 120;
+            if (came >= 0) village = Add(Fact.Village, came, Last(Fact.Green, came, near));
+            else Add(Fact.Nobody, late, dna.Folk == Dna.Nobody ? null : Dead(late, near), dna.Folk == Dna.Nobody ? 1 : 0);
+            if (fell >= 0) ruin = Add(Fact.Ruin, fell, village);
+            if (village != null)
+            {
+                float t = First(4, 0.1f, false, came + Dt); if (t >= 0) end = Add(Fact.Left, t, ruin != null && ruin.T <= t ? ruin : t < Leave ? Dead(t, near) : null);
+                t = First(6, 2, true); if (t >= 0) Add(Fact.Tower, t, village);
+            }
+            if (pillar != null && pillar.Arg == (near > 0 ? 3 : 1))
+            {
+                var bridge = Add(Fact.Bridge, Mathf.Min(Era.Round - 1, pillar.T + Topple), pillar); float t = First(7, 0.5f, true); if (t >= 0) Add(Fact.Colony, t, bridge);
+            }
+            if (ruin == null)
+            {
+                bool town = row[(int)(Doom / Dt), 4] > 0.35f;
+                if (town && giant != null && giant.T <= Doom) Add(Fact.Saved, Doom + 5, giant); else if (!town && dna.Folk != Dna.Nobody) Add(Fact.Asleep, Doom + 5, end ?? all.FirstOrDefault(h => h.Kind == Fact.Nobody));
+            }
+            for (int k = 0; k < seeds.Length; k++)
+            {
+                var d = seeds[k]; var seed = Add(Fact.Seed, d.T, null, k, d.P); float top = 0; bool grown = false; int side = Levels.Side(d.P.x, near) > 0.5f ? 1 : -1;
+                for (int i = 0; i < Steps; i++)
+                {
+                    float h = trees[k][i], t = i * Dt; top = Mathf.Max(top, h); if (!grown && h > Snap.High * 0.6f) { grown = true; Add(Fact.Tree, t, seed, k, d.P); }
+                    if (t > d.T + 60 && h < 0.1f) { Add(top > 1 ? Fact.TreeDead : Fact.Lost, t, ruin != null && ruin.T <= t ? ruin : Dead(t, side) ?? seed, k, d.P); break; }
+                }
+            }
+            Add(Fact.Renew, Era.Round - 1); return all.OrderBy(h => h.T).ToList();
+        }
+
         public Snap At(float t, IList<Vector2> spots)
         {
             float f = Mathf.Clamp(t / Dt, 0, Steps - 1.001f); int i = (int)f; f -= i; var s = new Snap { T = t, Trees = new float[spots.Count] };
@@ -95,6 +161,8 @@ namespace Game5D
                 else if (d.Kind == DeedKind.Giant) s.Giant = 0;
             }
             for (int k = 0; k < seeds.Length; k++) if (t >= seeds[k].T) { int at = spots.IndexOf(seeds[k].P); if (at >= 0) s.Trees[at] = Mathf.Lerp(trees[k][i], trees[k][i + 1], f); }
+            // The end of a round: everything goes back to its place, and the next round begins from there.
+            float over = Soft(Melt, Era.Round - 1, t); if (over > 0) { for (int k = 0; k < first.Length; k++) s.V[k] = Mathf.Lerp(s.V[k], first[k], over); for (int k = 0; k < s.Trees.Length; k++) s.Trees[k] *= 1 - over; }
             return s;
         }
     }
