@@ -129,7 +129,7 @@ namespace Game5D
 
             var moved = new Vector2(Pos.x - before.x, Pos.z - before.z) / dt;
             float oldT = T; var stand = floor == null ? Vector3.zero : Center(floor);
-            if (Level.FourD) { Rate = Started ? 1 : 0; T += Rate * dt; } else RunTime(dt, moved, Pos.y - before.y, input);
+            if (Level.FourD) { Rate = Started ? 1 : 0; T += Rate * dt; } else RunTime(dt, moved, input);
             if (T != oldT) Settle();
             if (!Phased)
             {

@@ -14,14 +14,14 @@ namespace Game5D
     /// every deed splits the world in two, and the distance between two worlds is how different they are.</summary>
     public partial class Simulation
     {
-        public const float Rise = 1.5f, FlipTime = Level.Day / 2, WalkSpeed = 3.4f, Closest = 1.6f, Scale = 4.2f;      // seconds per metre of height; half a day; metres a second along the fifth dimension; the smallest gap; metres for one unit of difference
+        public const float HeightSpeed = 0.08f, FlipTime = Level.Day / 2, WalkSpeed = 3.4f, Closest = 1.6f, Scale = 4.2f;      // extra speed of time for each metre of height; half a day; metres a second along the fifth dimension; the smallest gap; metres for one unit of difference
         /// <summary>All the worlds, in their order along the fifth dimension.</summary>
         public List<Universe> Verses; public Universe Here; public List<Land> Lands; public Land Land; public HashSet<int> Lit; public int Stars; public bool Seed;
         public Snap S; public List<Vector2> Spots = new List<Vector2>();      // the state of the land right now; every place in this land where a seed was planted in some world
         public float Gear = 1, Flow = 1;        // Flow: the last direction and speed of time; a world that is left goes on like that
         public Universe To; public float K, Gap; public bool Pulled;      // on the way to another world: which, how far along (0..1), the whole distance, and whether it is too far
         public readonly List<Part> Boss = new List<Part>(); public int Hits;
-        float strafe, stun, safe; int flip = 1; Snap from, to;
+        float strafe, stun, safe; Snap from, to;
 
         public Simulation(SaveData save = null)
         {
@@ -49,7 +49,7 @@ namespace Game5D
         {
             Land = land; Level = Levels.Make(land); Spots.Clear(); Level.Extra.Clear(); foreach (var d in Verses.SelectMany(v => v.Deeds)) if (d.Land == land.Id && d.Kind == DeedKind.Seed) Spot(d.P);
             Shards.Clear(); for (int i = 0; i < Level.Shards.Length; i++) if (Lit.Contains(land.Id * 16 + i)) Shards.Add(i);
-            Pos = lastSafe = Level.Spawn; Vel = Vector3.zero; Rate = 0; Grounded = false; floor = null; stun = 0; safe = 1; flip = 1; Hits = 0; Said = null;
+            Pos = lastSafe = Level.Spawn; Vel = Vector3.zero; Rate = 0; Grounded = false; floor = null; stun = 0; safe = 1; Hits = 0; Said = null;
         }
         void Place() { if (Water - Level.Ground.At(Pos.x, Pos.z) > Wade && Ice < 0.5f) Pos = Level.Spawn; Pos.y = Mathf.Max(Pos.y, FloorAt(Pos.x, Pos.z)); Eject(); }
         void Spot(Vector2 p) { if (Spots.Contains(p)) return; int i = Spots.Count; Spots.Add(p); Levels.Climb(Level, p, () => i < S.Trees.Length ? S.Trees[i] : 0); }
@@ -95,7 +95,7 @@ namespace Game5D
             }
             float side = Mathf.Sign(Verses.IndexOf(To) - Verses.IndexOf(Here)), v = dir != 0 ? dir * side : K > 0.5f && Gap <= Reach ? 1.6f : -1.6f, most = Mathf.Min(1, Reach / Gap);
             K += v * WalkSpeed * dt / Gap; if (K > most) { K = most; Pulled = most < 1; }
-            if (K >= 1) { Here = To; To = null; T = Here.T; Flow = Here.Flow; Gear = Mathf.Clamp(Mathf.Abs(Flow), 0.25f, Cap); flip = 1; Hits = 0; Events.Enqueue(GameEvent.Reach); }
+            if (K >= 1) { Here = To; To = null; T = Here.T; Flow = Here.Flow; Gear = Mathf.Clamp(Mathf.Abs(Flow), 0.25f, Cap); Hits = 0; Events.Enqueue(GameEvent.Reach); }
             else if (K <= 0) { To = null; T = Here.T; } else T = Mathf.Lerp(Here.T, To.T, K);
         }
         /// <summary>Real time passes: all the other worlds go on the way they were left.</summary>
@@ -150,17 +150,20 @@ namespace Game5D
         // ---------- time ----------
         /// <summary>What a push set in motion carries time with it, also when I stand and look.</summary>
         float swing;
-        /// <summary>Forward and backward move time, right and left change how fast it runs, up and down push it a little.</summary>
-        void RunTime(float dt, Vector2 moved, float climbed, in MoveInput input)
+        /// <summary>Forward and backward move time, right and left change how fast it runs, height makes it faster.</summary>
+        void RunTime(float dt, Vector2 moved, in MoveInput input)
         {
             var right = new Vector2(input.Face.y, -input.Face.x).normalized; float side = Vector2.Dot(Vector2.ClampMagnitude(moved / Speed, 1), right);
             strafe = Mathf.Abs(side) > 0.35f ? strafe + dt : 0;
             if (strafe > 0.35f) Gear *= Mathf.Pow(2, side * dt / 0.9f);
             Gear = Mathf.Clamp(Gear, 0.25f, Cap);
-            Rate = RateOf(Vector2.ClampMagnitude(moved, RunSpeed), input.Face) * Gear; if (Rate != 0) Flow = Mathf.Sign(Rate) * Gear;
+            // Only W (towards where I look) moves time on and only S moves it back; a slope or a push never turns it. Higher up it runs faster.
+            float want = Vector2.Dot(input.Dir, input.Face.normalized), went = RateOf(Vector2.ClampMagnitude(moved, RunSpeed), input.Face);
+            went = want > 0.1f ? Mathf.Max(0, went) : want < -0.1f ? Mathf.Min(0, went) : 0;
+            Rate = went * Gear * (1 + Mathf.Max(0, Pos.y) * HeightSpeed); if (Rate != 0) Flow = Mathf.Sign(Rate) * Gear;
             if (swing > 0) { swing -= dt; if (Mathf.Abs(Rate) < 0.05f) Rate = 1; }
-            float next = T + Rate * dt + climbed * Rise;
-            if (input.Flip && !Grounded) { if (T + flip * FlipTime < 0 || T + flip * FlipTime > Era.End) flip = -flip; next += flip * FlipTime; flip = -flip; Events.Enqueue(GameEvent.Flip); }
+            float next = T + Rate * dt;
+            if (input.Flip && !Grounded && T + FlipTime <= Era.End) { next += FlipTime; Events.Enqueue(GameEvent.Flip); }
             if (next < 0 || next > Era.End) Rate = 0; T = Mathf.Clamp(next, 0, Era.End);
         }
 

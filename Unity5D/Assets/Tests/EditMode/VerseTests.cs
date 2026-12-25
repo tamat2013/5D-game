@@ -228,19 +228,33 @@ public partial class LevelBotTests
 
 
     // ---------- movement, time and saving ----------
+    [Test] public void Time_OnlyForwardAndBackwardTurnIt()
+    {
+        // Walk up and down the whole valley: with W the time never goes back, with S never on.
+        foreach (var way in new[] { 1, -1 })
+        {
+            g = new Simulation(); Wait(5); if (way < 0) Wait(900, new MoveInput { Dir = Vector2.up, Face = Vector2.up });
+            for (int i = 0; i < 2400; i++)
+            {
+                var face = new Vector2(Mathf.Sin(i / 190f), Mathf.Cos(i / 190f)); float t = g.T;
+                g.Step(Dt, new MoveInput { Dir = face * way, Face = face, Jump = i % 90 < 4 });
+                if (g.K == 0) Assert.GreaterOrEqual((g.T - t) * way, -1e-4f, "step " + i);
+            }
+        }
+    }
     [Test] public void Time_EveryDirectionHasItsOwnEffect()
     {
         float Run(Vector2 face, bool fast = false) { g = new Simulation(); Wait(5); float t = g.T; Wait(60, new MoveInput { Dir = new Vector2(1, 0), Face = face, Run = fast }); return g.T - t; }
         float forward = Run(new Vector2(1, 0)), back = Run(new Vector2(-1, 0)), fast = Run(new Vector2(1, 0), true);
         Assert.Greater(forward, 0.7f); Assert.AreEqual(-forward, back, 0.02f); Assert.Greater(fast, forward * 2.2f);
         Assert.AreEqual(0, Run(new Vector2(0, 1)), 0.05f, "right does not move time"); Assert.Greater(g.Gear, 1.2f, "right makes it faster"); Run(new Vector2(0, -1)); Assert.Less(g.Gear, 0.8f, "left makes it slower");
-        g = new Simulation(); Wait(10); float was = g.T, top = was; g.Step(Dt, new MoveInput { Jump = true }); for (int i = 0; i < 90; i++) { g.Step(Dt, default); top = Mathf.Max(top, g.T); }
-        Assert.Greater(top - was, 1.5f, "up moves time on"); Assert.AreEqual(was, g.T, 0.05f, "down moves it back"); Wait(60); Assert.AreEqual(was, g.T, 0.05f, "standing still holds time");
+        g = new Simulation(); Wait(10); float was = g.T; g.Step(Dt, new MoveInput { Jump = true }); Wait(90);
+        Assert.AreEqual(was, g.T, 0.05f, "a jump does not move time");
     }
     [Test] public void Space_InTheAirChangesDayAndNight()
     {
         g = new Simulation(); void Flip() { g.Step(Dt, new MoveInput { Jump = true }); Wait(8); g.Step(Dt, new MoveInput { Flip = true }); Wait(90); }
-        Wait(40); float hour = g.Hour, t = g.T; Assert.IsFalse(g.Has(Power.Glide), "other powers are still closed"); Flip(); Assert.AreEqual(12, Mathf.Abs(g.Hour - hour), 0.1f); Flip(); Assert.AreEqual(t, g.T, 0.1f, "and back");
+        Wait(40); float hour = g.Hour, t = g.T; Assert.IsFalse(g.Has(Power.Glide), "other powers are still closed"); Flip(); Assert.AreEqual(12, Mathf.Abs(g.Hour - hour), 0.1f); Flip(); Assert.AreEqual(t + Level.Day, g.T, 0.1f, "always forward, never back"); t = g.T;
         g.Step(Dt, new MoveInput { Flip = true }); Assert.AreEqual(t, g.T, 0.1f, "not from the ground");
     }
     [Test] public void Save_KeepsEverything()
