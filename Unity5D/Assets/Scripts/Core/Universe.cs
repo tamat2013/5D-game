@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Game5D
@@ -33,29 +34,21 @@ namespace Game5D
         public const int Meadow = 0, Forest = 1, Desert = 2, Ice = 3, Mushroom = 4, Crystal = 5, Volcano = 6, Jungle = 7, Coral = 8, Gold = 9, Biomes = 10;
         public const int People = 0, Robots = 1, Dinos = 2, Nobody = 3, Fungi = 4;
         public const int Rolling = 0, Dunes = 1, Terraces = 2, Craters = 3, Ridges = 4;
-        public int Seed = 5, Biome, Folk, Land, Start = Era.Village;
+        public int Seed = 5, Biome, Folk, Land, Near = 1;      // Near: the arm of the river that feeds the town, -1 west or 1 east
         public float Peace = 0.5f, Tech, Life = 0.5f, Heat, Strange, Gravity = 1, Giant, Hue;
         public Dna Clone() => (Dna)MemberwiseClone();
-        /// <summary>The numbers that taste can be measured on.</summary>
-        public float[] Traits() => new[] { Peace, Tech, Life * 2 - 1, Heat, Strange, 1 - Gravity, Giant };
-        /// <summary>How advanced the buildings of an age are here: people may stay behind, or run ahead.</summary>
-        public int Style(int era) => era < Era.Stone || era > Era.Future ? era : Mathf.Clamp(era + Mathf.RoundToInt(Tech * 1.4f), Era.Stone, Era.Future);
     }
 
-    /// <summary>One universe. It has its own world, its own clock, and it goes on when nobody is there.</summary>
+    /// <summary>One place in the endless land. Every universe has the same places; what became of them is different.</summary>
+    [Serializable] public class Land { public int Id, From = -1, Side; public Dna Dna = new Dna(); }
+
+    /// <summary>One universe: a list of things that were done, and its own clock, which goes on when nobody is there. All the rest follows from these.</summary>
     [Serializable] public class Universe
     {
-        public int Id, Parent, Chapter = 1, Forks, Hits;
-        public Dna Dna = new Dna();
-        public string Name, Tale, Choice;      // Choice: the answer of the player that made this universe
-        public float T, Flow = 1, End = float.MaxValue;      // Flow: how fast time runs here, and which way, while nobody is here
-        public int Knot, Option = -1; public float Born; public Vector2 Door;      // the trouble here; the end that made this universe, and the time and the place where it and its parent were one
-        public float[] Took = { -1, -1, -1 }; public List<Laid> Laid = new List<Laid>(); public List<string> Heard = new List<string>(); public string Friend;      // who heard the decision that made this universe, and is still here
-        public bool Seen; public Vector3 Pos; [NonSerialized] public Level Made; public float Left;      // Left: the world time when it was left
-        public bool Ruined => End < float.MaxValue;
-        public int Age => Era.At(T, End);
-        /// <summary>The end of time here: in a destroyed universe some time after the end.</summary>
-        public float Last => Ruined ? Mathf.Min(Era.End, End + Level.Day * 2) : Era.End;
+        public int Id, Parent; public List<Deed> Deeds = new List<Deed>(); public float T, Flow = 1, Born;      // Born: when it split from its parent
+        [NonSerialized] public Dictionary<int, History> Made;
+        public Deed Cause => Deeds.Count == 0 ? null : Deeds[Deeds.Count - 1];
+        public History In(Land land) { Made ??= new Dictionary<int, History>(); if (!Made.TryGetValue(land.Id, out var h)) Made[land.Id] = h = new History(land.Dna, Deeds.Where(d => d.Land == land.Id)); return h; }
     }
 
     /// <summary>A small repeatable source of chance.</summary>

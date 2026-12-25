@@ -33,7 +33,8 @@ namespace Game5D.View
             }
             Make("Mountains", ring.ToMesh(), mat).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
 
-            if (level.HighWater > -40)
+            if (!level.FourD) BuildRiver();
+            else if (level.HighWater > -40)
             {
                 var sea = new MeshKit(); sea.Quad(Vector3.zero, 2 * far, 2 * far); water = Make("Water", sea.ToMesh(), waterMat = Own(Look.Water())).transform; water.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             }
@@ -56,14 +57,16 @@ namespace Game5D.View
 
         void BuildBoxes()
         {
-            pink = Glow(new Color(1, 0.45f, 0.75f), 1.1f); var still = new Dictionary<(int, int, int), Kits>();
+            pink = Glow(new Color(1, 0.45f, 0.75f), 1.1f); var still = new Dictionary<(int, int, int), Kits>(); var rising = new Dictionary<(Lot, int), Kits>();
             foreach (var d in sim.Level.Boxes)
             {
                 if (d.Skin == null) continue;
+                if (d.Lot != null) { if (!rising.TryGetValue((d.Lot, d.Eras), out var k)) rising[(d.Lot, d.Eras)] = k = new Kits(); Draw(k, d, d.P); continue; }
                 if (d.Static) { var key = (Mathf.FloorToInt(d.P.x / 40), Mathf.FloorToInt(d.P.z / 40), d.Eras); if (!still.TryGetValue(key, out var k)) still[key] = k = new Kits(); Draw(k, d, d.P); }
                 if (d.Move != null) { var t = new GameObject("Moving").transform; t.SetParent(AgeRoot(d.Eras), false); var k = new Kits(); Draw(k, d, Vector3.zero); k.Build(this, d.Skin, t); movers.Add((d, t)); }
             }
             foreach (var (key, k) in still) k.Build(this, "Building", AgeRoot(key.Item3));
+            foreach (var (key, k) in rising) k.Build(this, "Building", Home(key.Item1, key.Item2));
             foreach (var same in sim.Level.Boxes.Where(b => b.When != null && b.Skin != null).GroupBy(b => (b.When, b.Eras)))
             {
                 var t = new GameObject("Choice").transform; t.SetParent(root.transform, false); var k = new Kits(); foreach (var d in same) Draw(k, d, d.P);
@@ -77,7 +80,7 @@ namespace Game5D.View
             switch (d.Skin)
             {
                 case "Stone": k[stone].RoundBox(c, s, real ? 0.03f : 0.06f); if (!real) k[stone].Bricks(c, s, 0.22f); break;
-                case "Floor": k[boards].Boards(c, s, 0.32f, 0.01f); if (d.P.y > 0) Lamp(c + Vector3.up * 2.72f); break;
+                case "Floor": k[boards].Boards(c, s, 0.32f, 0.01f); if (d.P.y > 0) Lamp(c + Vector3.up * 2.72f, Home(d.Lot, d.Eras)); break;
                 case "Planks":
                     if (s.y <= 0.4f) { k[boards].Boards(c, s, 0.42f, 0.025f); break; }
                     k[boards].RoundBox(c, s - Vector3.one * 0.08f, 0.03f); k[wood].Frame(c, s, 0.16f); break;
@@ -107,10 +110,10 @@ namespace Game5D.View
             }
         }
         /// <summary>A lamp under the ceiling of a room.</summary>
-        void Lamp(Vector3 p)
+        void Lamp(Vector3 p, Transform parent)
         {
             var kit = new MeshKit(); kit.RoundBox(Vector3.zero, new Vector3(0.24f, 0.28f, 0.24f), 0.12f, 0, 4); kit.RoundBox(Vector3.up * 0.24f, new Vector3(0.03f, 0.3f, 0.03f), 0.01f);
-            var t = Make("Lamp", kit.ToMesh(), Glow(new Color(1, 0.72f, 0.38f), 2.2f)).transform; t.position = p; t.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var t = Make("Lamp", kit.ToMesh(), Glow(new Color(1, 0.72f, 0.38f), 2.2f)).transform; t.SetParent(parent, false); t.localPosition = p; t.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             var l = t.gameObject.AddComponent<Light>(); l.type = LightType.Point; l.range = 8; l.intensity = real ? 9 : 5; l.color = new Color(1, 0.7f, 0.4f); l.shadows = LightShadows.None; lamps.Add(l);
         }
 
@@ -120,8 +123,8 @@ namespace Game5D.View
             var level = sim.Level; var g = level.Ground; var dna = level.Dna; var rnd = new System.Random(11); float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
             foreach (var p in level.Props)
             {
-                var at = p.P; if (p.Kind == PropKind.Bush && at.y == 0) at.y = g.At(at.x, at.z);
-                var t = p.Kind == PropKind.Tree ? Tree("Tree" + (p.Variant + 1), AgeRoot(p.Eras)) : Prop(p.Kind == PropKind.Model ? p.Model : p.Kind.ToString(), dna == null ? timelineGlow : neon, AgeRoot(p.Eras));
+                var at = p.P; if (p.Kind == PropKind.Bush && at.y == 0) at.y = g.At(at.x, at.z); var house = p.Lot != null && p.Kind == PropKind.House ? Home(p.Lot, p.Eras) : AgeRoot(p.Eras);
+                var t = p.Kind == PropKind.Tree ? Tree("Tree" + (p.Variant + 1), house) : Prop(p.Kind == PropKind.Model ? p.Model : p.Kind.ToString(), dna == null ? timelineGlow : neon, house); if (p.Lot != null && p.Kind != PropKind.House) sprouts.Add((t, p.Lot, p.Size));
                 if (p.Kind == PropKind.Model)
                 {
                     var all = t.GetComponentsInChildren<Renderer>(); if (p.Skin != null) foreach (var r in all) r.sharedMaterials = r.sharedMaterials.Select(_ => Named(p.Skin)).ToArray();

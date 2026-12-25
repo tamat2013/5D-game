@@ -50,10 +50,11 @@ namespace Game5D.View
             return m;
         }
 
-        /// <summary>The mood at a moment: one age melts into the next, only a destroyed world changes at once.</summary>
-        public static Mood Of(Dna d, float t, float end)
+        /// <summary>The mood at a moment: one age melts into the next, and a destroyed world grows dark.</summary>
+        public static Mood Of(Dna d, Snap s) { var m = Of(d, s.T); return s.Ruin < 0.01f ? m : Mix(m, Mix(ruin, At(d, Era.After), 0.15f), s.Ruin); }
+        static Mood Of(Dna d, float t)
         {
-            int era = Era.At(t, end); if (era == Era.Ruin) return Mix(ruin, At(d, Era.After), 0.15f);
+            int era = Era.At(t);
             float into = t - era * Era.Long, left = Era.Long - into; const float soft = 30; var m = At(d, era);
             if (into < soft && era > 0) return Mix(m, At(d, era - 1), 0.5f - 0.5f * into / soft);
             if (left < soft && era < Era.After) return Mix(m, At(d, era + 1), 0.5f - 0.5f * left / soft);

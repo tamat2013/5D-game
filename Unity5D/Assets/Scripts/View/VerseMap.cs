@@ -5,135 +5,97 @@ using UnityEngine.UIElements;
 
 namespace Game5D.View
 {
-    /// <summary>The map of all universes (T). Every card is a live picture: the clocks go on, so ages change while you look.</summary>
+    /// <summary>A spacetime diagram. Up is the future, and sideways is the fifth dimension. Every universe is a line: it leaves its parent at the deed that made it, and goes away from it as they become different.</summary>
+    public class Diagram : VisualElement
+    {
+        const int Steps = 40; readonly GameView game; readonly bool big; readonly List<Label> notes = new List<Label>(); int used;
+        float[][] line = new float[0][]; int count, land = -1; float wait; Snap[] looks = new Snap[0];
+        public Diagram(GameView game, bool big) { this.game = game; this.big = big; pickingMode = PickingMode.Ignore; style.overflow = Overflow.Hidden; style.flexShrink = 0; languageDirection = LanguageDirection.LTR; generateVisualContent += Draw; }
+
+        static float At(float[] l, float t) { float f = Mathf.Clamp(t / Era.End, 0, 1) * Steps; int i = Mathf.Min(Steps - 1, (int)f); return Mathf.Lerp(l[i], l[i + 1], f - i); }
+        /// <summary>When the histories of two universes stopped being the same one.</summary>
+        public static float Split(Simulation sim, Universe a, Universe b)
+        {
+            var chain = new Dictionary<int, float>(); float t = float.MaxValue; for (var u = a; u != null; u = sim.Verse(u.Parent)) { if (chain.ContainsKey(u.Id)) break; chain[u.Id] = t; t = Mathf.Min(t, u.Born); }
+            t = float.MaxValue; int guard = 0; for (var u = b; u != null && guard++ < 1000; u = sim.Verse(u.Parent)) { if (chain.TryGetValue(u.Id, out float s)) return Mathf.Min(s, t); t = Mathf.Min(t, u.Born); } return 0;
+        }
+        /// <summary>The place of every universe in the fifth dimension at every moment.</summary>
+        void Measure(Simulation sim)
+        {
+            var all = sim.Verses; count = all.Count; land = sim.Land.Id; wait = 0.5f; line = all.Select(_ => new float[Steps + 1]).ToArray();
+            for (int i = 1; i < count; i++) { float split = Split(sim, all[i - 1], all[i]); for (int s = 0; s <= Steps; s++) { float t = s * Era.End / Steps; line[i][s] = line[i - 1][s] + (t <= split ? 0 : sim.Between(all[i - 1], all[i], t) + Simulation.Closest * Mathf.Clamp01((t - split) / 80)); } }
+        }
+        public void Tick(float dt) { var sim = game.Sim; if (sim.Verses == null) return; wait -= dt; if (wait < 0 || count != sim.Verses.Count || land != sim.Land.Id) Measure(sim); Notes(sim); MarkDirtyRepaint(); }
+
+        float Mine(Simulation sim, float t) { int me = sim.Verses.IndexOf(sim.Here); float x = At(line[me], t); return sim.To == null ? x : Mathf.Lerp(x, At(line[sim.Verses.IndexOf(sim.To)], t), sim.K); }
+        float High => contentRect.height - (big ? 24 : 12); float Y(float t) => (big ? 12 : 6) + High * (1 - Mathf.Clamp01(t / Era.End));
+        float PerMetre(Simulation sim)
+        {
+            float half = contentRect.width / 2 - (big ? 130 : 14), most = sim.Reach + 2; if (big) { most = 6; foreach (var l in line) for (int s = 0; s <= Steps; s += 2) most = Mathf.Max(most, Mathf.Abs(l[s] - Mine(sim, s * Era.End / Steps))); } return half / most;
+        }
+        Vector2 On(Simulation sim, float[] l, float t, float scale) => new Vector2(contentRect.width / 2 + (At(l, t) - Mine(sim, t)) * scale, Y(t));
+
+        void Draw(MeshGenerationContext ctx)
+        {
+            var sim = game.Sim; if (sim.Verses == null || count != sim.Verses.Count || float.IsNaN(contentRect.width) || contentRect.width < 10) return; var p = ctx.painter2D; float scale = PerMetre(sim), w = contentRect.width, wide = big ? 6 : 4;
+            for (int e = 1; e < 8; e++) { p.strokeColor = new Color(0.2f, 0.25f, 0.5f, 0.12f); p.lineWidth = 1; p.BeginPath(); p.MoveTo(new Vector2(0, Y(e * Era.Long))); p.LineTo(new Vector2(w, Y(e * Era.Long))); p.Stroke(); }
+            p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
+            void Piece(float[] l, float a, float b, Color c, float width)
+            {
+                if (b - a < 1) return; p.strokeColor = c; p.lineWidth = width; p.BeginPath(); p.MoveTo(On(sim, l, a, scale)); int n = Mathf.Max(2, (int)((b - a) / 60)); for (int i = 1; i <= n; i++) p.LineTo(On(sim, l, Mathf.Lerp(a, b, i / (float)n), scale)); p.Stroke();
+            }
+            for (int i = 0; i < count; i++)
+            {
+                var u = sim.Verses[i]; bool me = u == sim.Here; float now = me ? sim.To == null ? sim.T : u.T : u.T, from = u.Parent == 0 || sim.Verse(u.Parent) == null ? 0 : u.Born; var c = WorldView.ColorOf(u.Id); var soft = c; soft.a = 0.3f; float width = me ? wide * 1.6f : wide;
+                Piece(line[i], Mathf.Max(from, now), Era.End, soft, width * 0.7f); Piece(line[i], from, Mathf.Max(from, now), c, width);
+                if (from > 0) Dot(p, On(sim, line[i], from, scale), wide * 1.1f, Hud.Ink);
+            }
+            // The way to the two neighbours: a full line can be walked, a red one is too long.
+            var here = new Vector2(w / 2, Y(sim.T)); if (sim.To == null) foreach (int side in new[] { -1, 1 }) if (Next(sim, side) is Universe n)
+            {
+                var at = On(sim, line[sim.Verses.IndexOf(n)], n.T, scale); bool can = sim.Between(sim.Here, n) <= sim.Reach; p.strokeColor = can ? new Color(0.1f, 0.65f, 0.35f) : new Color(0.95f, 0.35f, 0.3f, 0.7f); p.lineWidth = 2; float len = (at - here).magnitude;
+                for (float a = 0; a < len; a += can ? 7 : 12) { p.BeginPath(); p.MoveTo(Vector2.Lerp(here, at, a / len)); p.LineTo(Vector2.Lerp(here, at, Mathf.Min(1, (a + (can ? 6 : 4)) / len))); p.Stroke(); }
+            }
+            for (int i = 0; i < count; i++) { var u = sim.Verses[i]; if (u != sim.Here) { Dot(p, On(sim, line[i], u.T, scale), wide * 1.5f, Color.white); Dot(p, On(sim, line[i], u.T, scale), wide * 1.05f, WorldView.ColorOf(u.Id)); } }
+            float beat = 1 + 0.12f * Mathf.Sin(Time.time * 5); Dot(p, here, wide * 2.5f * beat, Color.white); Dot(p, here, wide * 1.8f, new Color(1, 0.45f, 0.15f));
+        }
+        static void Dot(Painter2D p, Vector2 at, float r, Color c) { p.fillColor = c; p.BeginPath(); p.Arc(at, r, 0, 360); p.Fill(); }
+        static Universe Next(Simulation sim, int side) { int i = sim.Verses.IndexOf(sim.Here) + side; return i >= 0 && i < sim.Verses.Count ? sim.Verses[i] : null; }
+
+        void Note(string s, Vector2 at, int size, Color c, float width = 150)
+        {
+            if (used == notes.Count) { var l = Hud.Text(this, size, true); l.style.position = Position.Absolute; l.pickingMode = PickingMode.Ignore; l.languageDirection = LanguageDirection.RTL; l.style.unityTextAlign = TextAnchor.MiddleCenter; notes.Add(l); }
+            var n = notes[used++]; n.text = s; n.style.fontSize = size; n.style.color = c; n.style.width = width; n.style.left = Mathf.Clamp(at.x - width / 2, 0, Mathf.Max(0, contentRect.width - width)); n.style.top = at.y; n.style.display = DisplayStyle.Flex;
+        }
+        void Notes(Simulation sim)
+        {
+            used = 0; float w = contentRect.width; if (!float.IsNaN(w) && w > 10)
+            {
+                float scale = PerMetre(sim);
+                if (sim.To == null) foreach (int side in new[] { -1, 1 }) if (Next(sim, side) is Universe n)
+                { float gap = sim.Between(sim.Here, n); string s = $"{gap:0.0} מ׳"; var c = gap <= sim.Reach ? new Color(0.05f, 0.5f, 0.25f) : Hud.Red; var at = On(sim, line[sim.Verses.IndexOf(n)], n.T, scale); if (big) Note(s, new Vector2((at.x + w / 2) / 2, (at.y + Y(sim.T)) / 2 + (Mathf.Abs(at.x - w / 2) < 90 ? 26 : -24)), 16, c, 70); else Note(s, new Vector2(side < 0 ? 28 : w - 28, 2), 14, c, 56); }
+                if (big)
+                {
+                    for (int e = 0; e < 8; e++) Note(Era.Names[e], new Vector2(w - 55, Y((e + 0.5f) * Era.Long) - 10), 14, Hud.Dim, 110);
+                    var tops = new List<Vector2>(); for (int i = 0; i < count; i++) { var u = sim.Verses[i]; var at = On(sim, line[i], Mathf.Min(Era.End, Mathf.Max(u.Born, 0) + 260), scale) + new Vector2(0, -10); while (tops.Any(t => Mathf.Abs(t.x - at.x) < 120 && Mathf.Abs(t.y - at.y) < 20)) at.y -= 21; tops.Add(at); Note(Hud.Deed(u.Cause), at, 14, Color.Lerp(WorldView.ColorOf(u.Id), Color.black, 0.45f), 130); }
+                }
+            }
+            for (int i = used; i < notes.Count; i++) notes[i].style.display = DisplayStyle.None;
+        }
+    }
+
+    /// <summary>The big diagram on the T key.</summary>
     public class VerseMap
     {
-        const float W = 236, H = 328, StepX = 300, StepY = 350, Sky = 120;
-        class Card { public Universe U; public VisualElement Box, Picture; public Label Name, Age, Flow; public Vector2 At; }
-
-        readonly GameView game; readonly ScrollView scroll; readonly VisualElement field, lines; readonly Label tip, notes; readonly List<Card> cards = new List<Card>(); float next;
-
+        readonly Diagram all; readonly Label text; readonly GameView game;
         public VerseMap(VisualElement cover, GameView game)
         {
-            this.game = game; cover.style.justifyContent = Justify.FlexStart; cover.style.backgroundColor = new Color(0.09f, 0.1f, 0.26f, 0.93f);
-            var title = Hud.Text(cover, 34, true); title.text = "מפת היקומים"; title.style.color = Color.white; title.style.marginTop = 18;
-            tip = Hud.Text(cover, 18); tip.style.color = new Color(0.8f, 0.86f, 1); tip.style.unityTextAlign = TextAnchor.MiddleCenter; tip.style.marginBottom = 8;
-            scroll = new ScrollView(ScrollViewMode.VerticalAndHorizontal); scroll.style.flexGrow = 1; scroll.style.alignSelf = Align.Stretch; scroll.style.marginLeft = scroll.style.marginRight = 30; scroll.style.marginBottom = 10; cover.Add(scroll);
-            field = new VisualElement(); field.style.flexShrink = 0; scroll.Add(field); lines = new VisualElement { pickingMode = PickingMode.Ignore }; lines.generateVisualContent += DrawLines;
-            var page = new ScrollView(ScrollViewMode.Vertical); page.style.width = 900; page.style.height = 176; page.style.flexShrink = 0; page.style.backgroundColor = new Color(1, 1, 1, 0.1f); page.style.paddingLeft = page.style.paddingRight = 18; page.style.paddingTop = page.style.paddingBottom = 8; page.style.borderTopLeftRadius = page.style.borderTopRightRadius = page.style.borderBottomLeftRadius = page.style.borderBottomRightRadius = 14; cover.Add(page);
-            notes = Hud.Text(page, 16); notes.style.color = new Color(0.92f, 0.95f, 1);
-            Hud.Btn(cover, "חזרה  (T)", game.ToggleMap);
+            this.game = game; var title = Hud.Text(cover, 30, true); title.text = "כל העולמות שיצרת";
+            text = Hud.Text(cover, 17); text.style.unityTextAlign = TextAnchor.MiddleCenter; text.style.marginBottom = 8; text.style.maxWidth = 1000;
+            all = new Diagram(game, true); var s = all.style; s.width = 1120; s.height = 590; s.backgroundColor = new Color(1, 1, 1, 0.8f); s.borderTopLeftRadius = s.borderTopRightRadius = s.borderBottomLeftRadius = s.borderBottomRightRadius = 18; cover.Add(all);
+            Hud.Btn(cover, "חזרה למשחק  (T)", game.ToggleMap);
         }
-
-        /// <summary>A family tree: the first universe is on the right, and every decision adds a column to the left.</summary>
-        public void Open()
-        {
-            var all = game.Sim.Verses; cards.Clear(); field.Clear(); field.Add(lines); lines.style.position = Position.Absolute; lines.style.left = lines.style.right = lines.style.top = lines.style.bottom = 0;
-            var children = all.ToLookup(u => u.Parent); float row = 0; var at = new Dictionary<int, float>();
-            float Place(Universe u) { var own = children[u.Id].Where(c => c != u).ToList(); float y = own.Count == 0 ? row++ : own.Select(Place).ToList().Average(); return at[u.Id] = y; }
-            Place(all[0]); int last = all.Max(u => u.Chapter); field.style.width = last * StepX + 20; field.style.height = row * StepY;
-            foreach (var u in all) cards.Add(Make(u, new Vector2((u.Chapter - 1) * StepX + 10, at[u.Id] * StepY + 6)));
-            tip.text = all.Count == 1 ? "כרגע יש רק עולם אחד" : "הזמן בכולם ממשיך לרוץ, כמו שהשארת אותו"; Tell(game.Sim.Here);
-            next = 0; Tick(); var mine = cards.First(c => c.U == game.Sim.Here).Box; scroll.schedule.Execute(() => scroll.ScrollTo(mine)).ExecuteLater(60);
-        }
-
-        Card Make(Universe u, Vector2 at)
-        {
-            var c = new Card { U = u, At = at }; bool here = u == game.Sim.Here; var color = WorldView.ColorOf(u.Id);
-            var b = c.Box = new VisualElement(); field.Add(b); var s = b.style; s.position = Position.Absolute; s.right = at.x; s.top = at.y; s.width = W; s.height = H; s.marginLeft = s.marginRight = s.marginTop = s.marginBottom = 0;
-            s.paddingLeft = s.paddingRight = s.paddingTop = s.paddingBottom = 0; s.backgroundColor = new Color(0.97f, 0.98f, 1); s.overflow = Overflow.Hidden; s.alignItems = Align.Stretch; s.justifyContent = Justify.FlexStart;
-            s.borderTopLeftRadius = s.borderTopRightRadius = s.borderBottomLeftRadius = s.borderBottomRightRadius = 16; s.borderTopWidth = s.borderBottomWidth = s.borderLeftWidth = s.borderRightWidth = here ? 6 : 3; s.borderTopColor = s.borderBottomColor = s.borderLeftColor = s.borderRightColor = here ? new Color(1, 0.75f, 0.15f) : color;
-            b.RegisterCallback<MouseEnterEvent>(_ => { s.scale = new Scale(Vector2.one * 1.04f); Tell(u); }); b.RegisterCallback<MouseLeaveEvent>(_ => s.scale = new Scale(Vector2.one));
-            c.Picture = new VisualElement { pickingMode = PickingMode.Ignore }; c.Picture.style.height = Sky; c.Picture.style.flexShrink = 0; c.Picture.generateVisualContent += ctx => Paint(ctx.painter2D, u, W - (here ? 12 : 6), Sky); b.Add(c.Picture);
-            Label Row(int size, bool bold) { var l = Hud.Text(b, size, bold); l.pickingMode = PickingMode.Ignore; l.style.color = Hud.Ink; l.style.marginLeft = l.style.marginRight = 10; l.style.whiteSpace = WhiteSpace.NoWrap; l.style.overflow = Overflow.Hidden; l.style.marginTop = 1; return l; }
-            c.Name = Row(15, true); c.Age = Row(14, false); c.Flow = Row(14, true); var tale = Row(15, true); tale.style.whiteSpace = WhiteSpace.Normal; tale.style.color = Hud.Ink; tale.text = !string.IsNullOrEmpty(u.Choice) ? $"החלטת: {u.Choice}" : u.Tale ?? "כאן הכול התחיל";
-            if (u.Id != game.Sim.Verses[0].Id) { var split = Row(12, false); split.style.whiteSpace = WhiteSpace.Normal; split.style.color = Hud.Dim; split.text = $"נפרד ב{Era.Names[Era.At(u.Born)]}, {Era.Say(Era.Year(u.Born))}, בשעה {Mathf.FloorToInt(Mathf.Repeat(8 + u.Born / Level.Day * 24, 24))}:00"; }
-            return c;
-        }
-
-        /// <summary>What people said there. Finding out what it means is the game.</summary>
-        void Tell(Universe u)
-        { notes.text = $"<b>מה ששמעת ב{u.Name}</b>\n" + (u.Heard.Count == 0 ? "עוד לא דיברת כאן עם אף אחד" : string.Join("\n", Enumerable.Reverse(u.Heard))); }
-
-        public void Tick()
-        {
-            if (Time.unscaledTime < next) return; next = Time.unscaledTime + 0.2f; var sim = game.Sim;
-            foreach (var c in cards)
-            {
-                var u = c.U; bool here = u == sim.Here; float t = here ? sim.T : u.T, flow = here ? sim.Flow : u.Flow;
-                c.Name.text = here ? $"כאן: {u.Name}" : u.Name; c.Age.text = $"{Era.Names[Era.At(t, u.End)]}, {Era.Say(Era.Year(t))}";
-                bool stuck = flow > 0 ? t >= u.Last - 0.5f : t <= 0.5f; c.Flow.text = $"{(stuck ? "הגיע לקצה הזמן" : (flow > 0 ? "קדימה" : "אחורה") + $" ×{Mathf.Abs(flow):0.#}")}"; c.Flow.style.color = flow > 0 ? Hud.Blue : Hud.Red;
-                c.Picture.MarkDirtyRepaint();
-            }
-        }
-
-        void DrawLines(MeshGenerationContext ctx)
-        {
-            var p = ctx.painter2D; float w = lines.resolvedStyle.width; if (float.IsNaN(w)) return;
-            foreach (var c in cards)
-            {
-                var from = cards.Find(o => o.U.Id == c.U.Parent && o != c); if (from == null) continue; var color = WorldView.ColorOf(c.U.Id);
-                Vector2 a = new Vector2(w - from.At.x - W, from.At.y + H / 2), b = new Vector2(w - c.At.x, c.At.y + H / 2); float half = (a.x - b.x) / 2;
-                p.strokeColor = color; p.lineWidth = 5; p.lineCap = LineCap.Round; p.BeginPath(); p.MoveTo(a); p.BezierCurveTo(a - new Vector2(half, 0), b + new Vector2(half, 0), b); p.Stroke();
-            }
-        }
-
-        // ---------- the picture of a universe ----------
-        static float Hash(int a, int b) => Mathf.Repeat(Mathf.Sin(a * 12.9898f + b * 78.233f) * 43758.5453f, 1);
-        static void Shape(Painter2D p, Color c, params Vector2[] at) { p.fillColor = c; p.BeginPath(); p.MoveTo(at[0]); for (int i = 1; i < at.Length; i++) p.LineTo(at[i]); p.ClosePath(); p.Fill(); }
-        static void Rect(Painter2D p, Color c, float x, float y, float w, float h) => Shape(p, c, new Vector2(x, y), new Vector2(x + w, y), new Vector2(x + w, y + h), new Vector2(x, y + h));
-        static void Circle(Painter2D p, Color c, float x, float y, float r) { p.fillColor = c; p.BeginPath(); p.Arc(new Vector2(x, y), r, 0, 360); p.Fill(); }
-        static Color Dark(Color c, float k) => new Color(c.r * k, c.g * k, c.b * k, c.a);
-
-        void Paint(Painter2D p, Universe u, float w, float h)
-        {
-            float t = u == game.Sim.Here ? game.Sim.T : u.T; int era = Era.At(t, u.End), style = u.Dna.Style(era); var m = Mood.Of(u.Dna, t, u.End); float hour = Mathf.Repeat(8 + t / Level.Day * 24, 24), light = Mathf.Clamp01(0.5f + 0.9f * Mathf.Cos((hour - 12) / 12 * Mathf.PI)), dim = Mathf.Lerp(0.35f, 1, light);
-            var high = Color.Lerp(new Color(0.07f, 0.09f, 0.25f), Color.Lerp(new Color(0.35f, 0.68f, 1), m.Air, m.Tint), light); var low = Color.Lerp(high, Color.white, 0.45f * light); for (int i = 0; i < 6; i++) Rect(p, Color.Lerp(high, low, i / 5f), 0, h * 0.11f * i, w, h * 0.11f + 1);
-            float a = (hour - 6) / 12 * Mathf.PI; bool day = Mathf.Sin(a) > 0; if (!day) { a += Mathf.PI; for (int i = 0; i < 9; i++) Circle(p, new Color(1, 1, 1, 0.8f), Hash(i, 3) * w, Hash(i, 4) * h * 0.4f, 1.2f); }
-            Circle(p, day ? new Color(1, 0.86f, 0.35f) : new Color(0.92f, 0.95f, 1), w / 2 - Mathf.Cos(a) * w * 0.42f, h * 0.6f - Mathf.Abs(Mathf.Sin(a)) * h * 0.45f, day ? 11 : 8);
-            float Ground(float x) => h * 0.7f - Mathf.Sin(x / w * 5 + u.Dna.Seed % 7) * 9 - Mathf.Sin(x / w * 11 + u.Dna.Seed % 5) * 4;
-            void Hill(Color c, float lift, float phase) { var l = new List<Vector2>(); for (int i = 0; i <= 16; i++) { float x = w * i / 16; l.Add(new Vector2(x, Ground(x + phase) - lift)); } l.Add(new Vector2(w, h)); l.Add(new Vector2(0, h)); Shape(p, c, l.ToArray()); }
-            Hill(Dark(Color.Lerp(m.Rock, low, 0.45f), dim), 24, 60); Hill(Dark(m.Grass, dim), 0, 0); Rect(p, Dark(m.Fire > 0.2f ? new Color(1, 0.45f, 0.08f) : m.Shallow, m.Fire > 0.2f ? 1 : dim), 0, h * 0.9f, w, h * 0.1f);
-            for (int i = 0; i < 8; i++)
-            {
-                float x = w * (i + 0.5f) / 8 + (Hash(u.Dna.Seed, i) - 0.5f) * 12, y = Ground(x) + 3, s = 0.8f + 0.5f * Hash(i, u.Dna.Seed); bool house = era >= Era.Stone && era <= Era.After && u.Dna.Folk != Dna.Nobody && i % 2 == 1;
-                if (house) Home(p, era == Era.After ? Era.City : style, x, y, s, dim, 1 - light, era == Era.After); else if (era > Era.Dawn) Plant(p, era == Era.Ruin ? -1 : u.Dna.Biome, x, y, s, m, dim);
-            }
-            if (era == Era.Beasts) Dino(p, w * 0.5f, Ground(w * 0.5f) + 4, Dark(new Color(0.3f, 0.55f, 0.32f), dim));
-            if (era == Era.Dawn || u.Dna.Biome == Dna.Volcano && era != Era.Ruin) { float x = w * 0.75f, y = Ground(x); Shape(p, Dark(m.Rock, dim), new Vector2(x - 34, y + 6), new Vector2(x - 9, y - 42), new Vector2(x + 9, y - 42), new Vector2(x + 34, y + 6)); Shape(p, new Color(1, 0.45f, 0.1f), new Vector2(x - 8, y - 42), new Vector2(x + 8, y - 42), new Vector2(x + 2, y - 14)); }
-        }
-        static void Home(Painter2D p, int style, float x, float y, float s, float dim, float night, bool wreck)
-        {
-            var lit = night > 0.5f && !wreck ? new Color(1, 0.85f, 0.4f) : Dark(new Color(0.3f, 0.36f, 0.45f), dim);
-            switch (style)
-            {
-                case Era.Stone: Shape(p, Dark(new Color(0.78f, 0.6f, 0.36f), dim), new Vector2(x - 12 * s, y), new Vector2(x, y - 20 * s), new Vector2(x + 12 * s, y)); Shape(p, lit, new Vector2(x - 3, y), new Vector2(x, y - 9 * s), new Vector2(x + 3, y)); break;
-                case Era.Ancient: for (int i = -1; i < 2; i++) Rect(p, Dark(new Color(0.93f, 0.89f, 0.8f), dim), x + i * 8 * s - 2, y - 18 * s, 4, 18 * s); Shape(p, Dark(new Color(0.86f, 0.8f, 0.7f), dim), new Vector2(x - 14 * s, y - 18 * s), new Vector2(x, y - 27 * s), new Vector2(x + 14 * s, y - 18 * s)); break;
-                case Era.Village: Rect(p, Dark(new Color(0.98f, 0.93f, 0.85f), dim), x - 9 * s, y - 13 * s, 18 * s, 13 * s); Shape(p, Dark(new Color(0.88f, 0.36f, 0.27f), dim), new Vector2(x - 12 * s, y - 13 * s), new Vector2(x, y - 24 * s), new Vector2(x + 12 * s, y - 13 * s)); Rect(p, lit, x - 3, y - 9 * s, 6, 5); break;
-                case Era.City: { float t = 42 * s; Rect(p, Dark(wreck ? new Color(0.45f, 0.55f, 0.42f) : new Color(0.68f, 0.72f, 0.78f), dim), x - 9, y - t, 18, t); for (float v = 5; v < t - 6; v += 8) for (int i = 0; i < 2; i++) if (Hash((int)(v + x), i) > 0.25f) Rect(p, lit, x - 6 + i * 7, y - t + v, 5, 4); break; }
-                default: { float t = 50 * s; Shape(p, Dark(new Color(0.75f, 0.88f, 1), dim), new Vector2(x - 9, y), new Vector2(x - 3, y - t), new Vector2(x + 3, y - t), new Vector2(x + 9, y)); Circle(p, new Color(0.35f, 1, 0.95f), x, y - t, 5); Rect(p, new Color(0.35f, 1, 0.95f), x - 6, y - t * 0.45f, 12, 2.5f); break; }
-            }
-        }
-        static void Plant(Painter2D p, int biome, float x, float y, float s, Mood m, float dim)
-        {
-            var leaf = Dark(m.Leaf, dim); var wood = Dark(new Color(0.42f, 0.29f, 0.2f), dim);
-            void Trunk(float hi) => Rect(p, wood, x - 1.8f, y - hi, 3.6f, hi);
-            switch (biome)
-            {
-                case -1: Trunk(17 * s); p.strokeColor = wood; p.lineWidth = 2; p.BeginPath(); p.MoveTo(new Vector2(x, y - 9 * s)); p.LineTo(new Vector2(x + 7 * s, y - 17 * s)); p.MoveTo(new Vector2(x, y - 12 * s)); p.LineTo(new Vector2(x - 6 * s, y - 20 * s)); p.Stroke(); break;
-                case Dna.Forest: case Dna.Ice: Trunk(6); for (int i = 0; i < 3; i++) Shape(p, leaf, new Vector2(x - (11 - i * 2.5f) * s, y - (4 + i * 7) * s), new Vector2(x, y - (17 + i * 7) * s), new Vector2(x + (11 - i * 2.5f) * s, y - (4 + i * 7) * s)); break;
-                case Dna.Desert: { p.strokeColor = leaf; p.lineWidth = 6 * s; p.lineCap = LineCap.Round; p.BeginPath(); p.MoveTo(new Vector2(x, y)); p.LineTo(new Vector2(x, y - 21 * s)); p.Stroke(); p.lineWidth = 4 * s; p.BeginPath(); p.MoveTo(new Vector2(x, y - 9 * s)); p.LineTo(new Vector2(x + 8 * s, y - 9 * s)); p.LineTo(new Vector2(x + 8 * s, y - 16 * s)); p.Stroke(); break; }
-                case Dna.Mushroom: Rect(p, Dark(new Color(0.95f, 0.88f, 0.78f), dim), x - 3 * s, y - 14 * s, 6 * s, 14 * s); p.fillColor = leaf; p.BeginPath(); p.Arc(new Vector2(x, y - 13 * s), 12 * s, 180, 360); p.ClosePath(); p.Fill(); break;
-                case Dna.Crystal: Shape(p, leaf, new Vector2(x - 5 * s, y), new Vector2(x - 6 * s, y - 15 * s), new Vector2(x, y - 27 * s), new Vector2(x + 4 * s, y - 14 * s), new Vector2(x + 5 * s, y)); break;
-                case Dna.Jungle: Trunk(20 * s); for (int i = -2; i < 3; i++) { p.strokeColor = leaf; p.lineWidth = 3.5f; p.BeginPath(); p.MoveTo(new Vector2(x, y - 20 * s)); p.QuadraticCurveTo(new Vector2(x + i * 5 * s, y - 28 * s), new Vector2(x + i * 7 * s, y - (18 - Mathf.Abs(i)) * s)); p.Stroke(); } break;
-                case Dna.Coral: p.strokeColor = leaf; p.lineCap = LineCap.Round; p.lineWidth = 4 * s; for (int i = -1; i < 2; i++) { p.BeginPath(); p.MoveTo(new Vector2(x, y)); p.QuadraticCurveTo(new Vector2(x + i * 3, y - 9 * s), new Vector2(x + i * 9 * s, y - 19 * s)); p.Stroke(); } break;
-                default: Trunk(12 * s); Circle(p, leaf, x, y - 17 * s, 9 * s); Circle(p, leaf, x - 6 * s, y - 13 * s, 6 * s); Circle(p, leaf, x + 6 * s, y - 13 * s, 6 * s); break;
-            }
-        }
-        static void Dino(Painter2D p, float x, float y, Color c)
-        {
-            p.strokeColor = c; p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round; p.lineWidth = 6; p.BeginPath(); p.MoveTo(new Vector2(x + 24, y - 38)); p.LineTo(new Vector2(x + 17, y - 38)); p.QuadraticCurveTo(new Vector2(x + 15, y - 18), new Vector2(x, y - 15)); p.QuadraticCurveTo(new Vector2(x - 18, y - 14), new Vector2(x - 30, y - 3)); p.Stroke();
-            p.lineWidth = 15; p.BeginPath(); p.MoveTo(new Vector2(x - 6, y - 14)); p.LineTo(new Vector2(x + 6, y - 15)); p.Stroke(); Rect(p, c, x - 11, y - 12, 5, 12); Rect(p, c, x + 6, y - 12, 5, 12);
-        }
+        public void Open() { }
+        public void Tick() { text.text = $"למעלה: העתיד. למטה: העבר. לצדדים: הממד החמישי. כל קו הוא עולם, וכל נקודה שחורה היא מעשה שלך שפיצל אותו.\nככל ששני עולמות שונים יותר, הם רחוקים יותר. עכשיו אפשר ללכת עד {game.Sim.Reach:0} מ׳."; all.Tick(Time.deltaTime); }
     }
 }

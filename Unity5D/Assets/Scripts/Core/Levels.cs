@@ -43,11 +43,14 @@ namespace Game5D
             public Dice Dice; public Dna Dna; public int Eras = Era.All;      // the ages in which the next things exist
             public readonly List<BoxDef> Boxes = new List<BoxDef>(); public readonly List<PropDef> Props = new List<PropDef>();
             public Ground Ground; uint seed = 7;
+            /// <summary>What the next things rise and sink with, if anything.</summary>
+            public Lot Lot; public readonly List<Lot> Lots = new List<Lot>();
+            public Lot Hang(float deep, Func<Snap, float> much) { Lot = new Lot { Deep = deep, Much = much }; Lots.Add(Lot); return Lot; }
             public float Random() { seed = seed * 1664525 + 1013904223; return (seed >> 8) / 16777216f; }
 
             /// <summary>A box by the middle of its bottom face.</summary>
             public BoxDef Box(string skin, float x, float y, float z, float w, float h, float d, Kind kind = Kind.Solid, Func<WorldState, bool> when = null)
-            { var b = new BoxDef { Kind = kind, Skin = skin, P = new Vector3(x, y + h / 2, z), S = new Vector3(w, h, d), When = when, Eras = Eras }; Boxes.Add(b); return b; }
+            { var b = new BoxDef { Kind = kind, Skin = skin, P = new Vector3(x, y + h / 2, z), S = new Vector3(w, h, d), When = when, Eras = Eras, Lot = Lot }; Boxes.Add(b); return b; }
 
             /// <summary>A closed glass case on a foot; the view draws the glass.</summary>
             public void Case(Vector3 p) { Box("Stone", p.x, 0, p.z, 0.9f, 0.55f, 0.9f); Box(null, p.x, 0.55f, p.z, 0.8f, 0.9f, 0.8f); Box("Beam", p.x, 1.45f, p.z, 0.9f, 0.1f, 0.9f); }
@@ -110,17 +113,17 @@ namespace Game5D
             /// <summary>A house that is only a shell; its model is drawn by the view.</summary>
             public void Cottage(float x, float z, float turn, float size)
             {
-                float y = Ground.At(x, z); Props.Add(new PropDef { Kind = PropKind.House, P = new Vector3(x, y, z), Turn = turn, Size = size, Eras = Eras });
+                float y = Ground.At(x, z); Props.Add(new PropDef { Kind = PropKind.House, P = new Vector3(x, y, z), Turn = turn, Size = size, Eras = Eras, Lot = Lot });
                 Box(null, x, y, z, 2.9f * size, 2.05f * size, 2.9f * size);
                 for (int i = 0; i < 5; i++) { float k = 3.5f * size * (0.9f - i * 0.2f); bool alongX = Mathf.Abs(Mathf.Repeat(turn, 180)) < 45 || Mathf.Repeat(turn, 180) > 135;
                     Box(null, x, y + (2.05f + i * 0.27f) * size, z, alongX ? 3.5f * size : k, 0.27f * size, alongX ? k : 3.5f * size); }
             }
             public void Tree(float x, float z, float size, int variant)
             {
-                float y = Ground.At(x, z); Props.Add(new PropDef { Kind = PropKind.Tree, P = new Vector3(x, y - 0.05f, z), Turn = Random() * 360, Size = size, Variant = variant, Eras = Eras });
+                float y = Ground.At(x, z); Props.Add(new PropDef { Kind = PropKind.Tree, P = new Vector3(x, y - 0.05f, z), Turn = Random() * 360, Size = size, Variant = variant, Eras = Eras, Lot = Lot });
                 Box(null, x, y - 0.5f, z, 0.45f * size, 3.6f * size, 0.45f * size);
             }
-            public void Model(string model, float x, float z, float size, float turn) => Props.Add(new PropDef { Kind = PropKind.Model, Model = model, P = Ground.On(x, z, -0.05f), Turn = turn, Size = size, Eras = Eras });
+            public void Model(string model, float x, float z, float size, float turn) => Props.Add(new PropDef { Kind = PropKind.Model, Model = model, P = Ground.On(x, z, -0.05f), Turn = turn, Size = size, Eras = Eras, Lot = Lot });
             /// <summary>A tall plant of this land, with its trunk.</summary>
             public void Plant(float x, float z, float size)
             {

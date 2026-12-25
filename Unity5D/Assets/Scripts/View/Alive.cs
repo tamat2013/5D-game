@@ -25,8 +25,9 @@ namespace Game5D.View
         public static Color ColorOf(Simulation s) => s.Here == null ? ColorOf(1) : ColorOf(s.Here.Id);
         void Paint()
         {
+            Shader.SetGlobalFloat("_Snow", sim.Here == null ? 0 : sim.Ice); Shader.SetGlobalFloat("_DryW", sim.Here == null ? 0 : 1 - Mathf.Clamp01(sim.S.LifeW * 2.2f)); Shader.SetGlobalFloat("_DryE", sim.Here == null ? 0 : 1 - Mathf.Clamp01(sim.S.LifeE * 2.2f)); Shader.SetGlobalFloat("_SideX", sim.Here == null ? 0 : -sim.Land.Dna.Near * 16);
             if (sim.Here == null) { Look.Air = Color.clear; return; }
-            var mood = Mood.Of(sim.Level.Dna, sim.T, sim.Here.End); mood.Dress(named, landMat, waterMat, Look.Ground(sim.Level.Dna, sim.T, sim.Here.End)); Look.Air = new Color(mood.Air.r, mood.Air.g, mood.Air.b, mood.Tint);
+            var mood = Mood.Of(sim.Level.Dna, sim.S); mood.Dress(named, landMat, waterMat, Look.Ground(sim.Level.Dna, sim.T, sim.S.Ruin > 0.5f ? -1 : float.MaxValue)); Look.Air = new Color(mood.Air.r, mood.Air.g, mood.Air.b, mood.Tint);
             float night = Look.Night; neon.SetColor("_BaseColor", aura * Mathf.Lerp(1.1f, 2.4f, night)); ember.SetColor("_BaseColor", new Color(1, 0.3f, 0.05f) * (1.6f + 0.5f * Mathf.Sin(sim.T * 5)));
         }
 
@@ -37,7 +38,7 @@ namespace Game5D.View
         {
             foreach (var d in sim.Level.Beasts ?? new BeastDef[0])
             {
-                var t = Prop(d.Model, neon, AgeRoot(d.Eras)); t.localScale = Vector3.one * d.Size; if (d.Model == "Person") Dress(t, beasts.Count % 2 == 0, new Dice(beasts.Count * 77 + 5));
+                var t = Prop(d.Model, neon, AgeRoot(d.Eras)); t.localScale = Vector3.one * d.Size; if (d.Model == "Person") { var dice = new Dice(beasts.Count * 77 + 5); Dress(t, beasts.Count % 2 == 0, dice); Colour(t, dice); }
                 var limbs = t.GetComponentsInChildren<Transform>().Where(p => p.name.StartsWith("Leg") || p.name.StartsWith("Wing") || p.name.StartsWith("Arm"))
                     .Select(p => (p, p.rotation, p.name.Contains("A") && !p.name.StartsWith("Arm") || p.name.EndsWith("ArmB") ? 1f : -1f, p.name.StartsWith("Wing"))).ToArray();
                 beasts.Add(new Beast { Def = d, Tr = t, Limbs = limbs });
@@ -45,14 +46,15 @@ namespace Game5D.View
         }
         void RefreshBeasts(Vector3 eye)
         {
-            float t = sim.T; var g = sim.Level.Ground;
+            float t = sim.Clock; var g = sim.Level.Ground;
             foreach (var b in beasts)
             {
-                var d = b.Def; if ((d.Eras & age) == 0) continue;
+                var d = b.Def; if ((d.Eras & age) == 0) continue; if (d.Lot != null && d.Lot.Now < 0.5f) { b.Tr.gameObject.SetActive(false); continue; }
                 var at = d.At(t); if ((at - new Vector2(eye.x, eye.z)).sqrMagnitude > 130 * 130) { b.Tr.gameObject.SetActive(false); continue; }
                 b.Tr.gameObject.SetActive(true); var way = d.At(t + 0.2f) - at; float pace = way.magnitude / 0.2f / Mathf.Max(0.3f, d.Size), step = d.Phase * 3 + t * (d.Fly > 0 ? 7 : 3.2f * Mathf.Max(0.5f, pace));
-                float ground = Mathf.Max(g.At(at.x, at.y), sim.Water - 0.3f * d.Size), bob = d.Fly > 0 ? Mathf.Sin(t * 0.8f + d.Phase) * 0.8f : b.Limbs.Length == 0 ? Mathf.Abs(Mathf.Sin(step)) * 0.5f * d.Size : Mathf.Abs(Mathf.Sin(step)) * 0.05f * d.Size;
+                float ground = Mathf.Max(g.At(at.x, at.y), sim.WaterAt(at.x, at.y) - 0.3f * d.Size), bob = d.Fly > 0 ? Mathf.Sin(t * 0.8f + d.Phase) * 0.8f : b.Limbs.Length == 0 ? Mathf.Abs(Mathf.Sin(step)) * 0.5f * d.Size : Mathf.Abs(Mathf.Sin(step)) * 0.05f * d.Size;
                 // The nose points where it goes when time runs forward, so it walks backwards when time goes back.
+                if (sim.Said != null && sim.Teller == d) { way = new Vector2(sim.Pos.x, sim.Pos.z) - at; step = 0; bob = 0; }
                 b.Tr.SetPositionAndRotation(new Vector3(at.x, ground + d.Fly + bob, at.y), Quaternion.LookRotation(new Vector3(way.x, 0, way.y)));
                 foreach (var (tr, rest, side, wing) in b.Limbs) tr.rotation = b.Tr.rotation * (wing ? Quaternion.AngleAxis(side * (10 + 32 * Mathf.Sin(step)), Vector3.forward) : Quaternion.AngleAxis(side * 28 * Mathf.Sin(step), Vector3.right)) * rest;
             }

@@ -19,12 +19,12 @@ namespace Game5D.View
                 var key = (Mathf.FloorToInt(p.x / Cell), Mathf.FloorToInt(p.z / Cell)); if (!cells.TryGetValue(key, out var l)) cells[key] = l = new List<Matrix4x4>();
                 l.Add(Matrix4x4.TRS(p, turn, size) * Model);
             }
-            public void Draw(Vector3 eye)
+            public void Draw(Vector3 eye, System.Func<float, float> much = null)
             {
                 if (cells.Count > 0) { foreach (var l in cells.Values) for (int i = 0; i < l.Count; i += 1000) Group(l.GetRange(i, Mathf.Min(1000, l.Count - i)).ToArray()); cells.Clear(); }
                 foreach (var (at, area) in groups)
-                    if (area.SqrDistance(eye) < Reach * Reach)
-                        for (int s = 0; s < Mats.Length; s++) Graphics.RenderMeshInstanced(new RenderParams(Mats[s]) { worldBounds = area, receiveShadows = true, shadowCastingMode = ShadowCastingMode.Off }, Mesh, s, at);
+                    if (area.SqrDistance(eye) < Reach * Reach && Mathf.CeilToInt(at.Length * (much == null ? 1 : much(area.center.x))) is var n && n > 0)
+                        for (int s = 0; s < Mats.Length; s++) Graphics.RenderMeshInstanced(new RenderParams(Mats[s]) { worldBounds = area, receiveShadows = true, shadowCastingMode = ShadowCastingMode.Off }, Mesh, s, at, n);
             }
             void Group(Matrix4x4[] at)
             {
@@ -41,6 +41,8 @@ namespace Game5D.View
             fields.Add(f); return f;
         }
 
+        /// <summary>How much grass stands here: it goes away with the water.</summary>
+        float Green(float x) => Mathf.Clamp01(sim.S.Life(x, sim.Land.Dna.Near) * 2.4f);
         Scatter tufts; readonly List<(Scatter field, int tries, float small, float big, bool clump)> small = new List<(Scatter, int, float, float, bool)>();
         readonly HashSet<(int, int)> grown = new HashSet<(int, int)>(); readonly List<Rect> under = new List<Rect>();
 

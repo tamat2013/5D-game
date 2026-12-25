@@ -19,22 +19,25 @@ namespace Game5D
         public Func<float, Vector3> Move;     // offset at world time t
         public Func<WorldState, bool> When;   // does it exist in this state?
         public int Eras = Era.All;            // the ages in which it exists, one bit for each
-        public bool Static => Move == null && When == null;
+        public Lot Lot; public Func<Snap, Vector3> Live;      // what it rises and sinks with; its offset in this state of the land (endless game)
+        public bool Static => Move == null && When == null && Lot == null && Live == null;
     }
+    /// <summary>Things that rise from the earth and sink into it together: how much of them there is depends on the state of the land.</summary>
+    public class Lot { public Func<Snap, float> Much; public float Deep = 4, Now = 1; public Vector3 Drop => Vector3.down * ((1 - Now) * Deep); }
     public enum PropKind { Tree, House, Rock, Bush, Model }
-    public class PropDef { public PropKind Kind; public string Model, Skin; public int Eras = Era.All; public Vector3 P; public float Turn, Size = 1; public int Variant; }
+    public class PropDef { public PropKind Kind; public string Model, Skin; public int Eras = Era.All; public Vector3 P; public float Turn, Size = 1; public int Variant; public Lot Lot; }
     public class ItemDef { public string Id; public Vector3 P; }                              // a thing the visitor can carry
     public class SlotDef { public string Item; public Vector3 P; public bool Mirrored; }      // its place, which may want the mirror image
     /// <summary>An animal or a person on an endless round. It moves with the time of the world.</summary>
     public class BeastDef
     {
-        public string Model; public Vector2 C; public float R, Speed, Phase, Size, Fly; public int Eras;
+        public string Model; public Vector2 C; public float R, Speed, Phase, Size, Fly; public int Eras; public Lot Lot; public bool Talks;
         public Vector2 At(float t) { float a = Phase + t * Speed; return C + new Vector2(Mathf.Cos(a), Mathf.Sin(a) * 0.8f + 0.25f * Mathf.Sin(2 * a)) * R; }
     }
     public class ShardDef
     {
         public Vector3 P; public Func<float, Vector3> Move; public string Hint;      // Hint is shown near it until it is taken
-        public Vector3 HintAt; public float HintR = 14; public int Eras = Era.All; public Thing Thing;      // Thing: what lies there in the endless game
+        public Vector3 HintAt; public float HintR = 14; public int Eras = Era.All; public bool Between;      // Between: solid only on the way from one world to another
         public Vector3 At(float t) => Move == null ? P : P + Move(t);
     }
 
@@ -72,7 +75,7 @@ namespace Game5D
         public Vector3 Spawn, Portal; public float SpawnYaw, Radius = 90, StartHour = 8;
         public BoxDef[] Boxes; public PropDef[] Props; public ShardDef[] Shards;
         // The endless game only.
-        public Dna Dna; public Knot Knot; public BeastDef[] Beasts = Array.Empty<BeastDef>(); public BossDef Boss; public Levels.Site[] Sites = Array.Empty<Levels.Site>();
+        public Dna Dna; public BeastDef[] Beasts = Array.Empty<BeastDef>(); public BossDef Boss; public Lot[] Lots = Array.Empty<Lot>(); public List<BoxDef> Extra = new List<BoxDef>(); public Vector2 Pillar, Mother; public Func<float, float, bool> Pass;
         // The special mode only.
         public ItemDef[] Items = Array.Empty<ItemDef>(); public SlotDef[] Slots = Array.Empty<SlotDef>(); public Vector3[] Buttons = Array.Empty<Vector3>(); public Vector3? Plate;
         public (Vector3 P, string Flag)[] Cages = Array.Empty<(Vector3, string)>();      // violet boxes that open when the flag is set

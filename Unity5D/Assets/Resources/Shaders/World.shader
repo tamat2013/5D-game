@@ -42,7 +42,7 @@ Shader "Game5D/World"
             float _Smoothness, _Metallic, _Bump, _Rim, _Local, _Land, _UseUV, _Cutoff, _Wind, _Trans, _Blade, _Cull, _Reach, _Fine, _Through;
         CBUFFER_END
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap); TEXTURE2D(_NormalMap); TEXTURE2D(_SandMap); TEXTURE2D(_RockMap);
-        float _GameTime, _Shore, _Tide, _Phase, _Veil;
+        float _GameTime, _Shore, _Tide, _Phase, _Veil, _DryW, _DryE, _SideX, _Snow;
 
         struct A { float4 p : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
         struct V { float4 cs : SV_POSITION; float3 ws : TEXCOORD0; float3 n : TEXCOORD1; float3 tp : TEXCOORD2; float3 tn : TEXCOORD3; float3 uvh : TEXCOORD4; float fog : TEXCOORD5; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -123,6 +123,7 @@ Shader "Game5D/World"
                 c = lerp(c, rock, smoothstep(0.86, 0.76, normalize(i.n).y + (small - 0.5) * 0.1) * smoothstep(0.1, 0.6, i.ws.y));
                 float4 earth = sand * lerp(float4(0.62, 0.5, 0.38, 1), float4(0.82, 0.7, 0.56, 1), small); c = lerp(c, earth, smoothstep(0.35, 0.65, i.uvh.x + (small - 0.5) * 0.5));
                 float shore = smoothstep(_Shore + 0.36, _Shore + 0.12, i.ws.y + (small - 0.5) * 0.2); c = lerp(c, sand, shore);
+                float dry = lerp(_DryW, _DryE, smoothstep(-8, 8, i.ws.x - _SideX + (big - 0.5) * 8)); c = lerp(c, sand * float4(0.92, 0.82, 0.7, 1), saturate(dry * 1.25 - (small - 0.5) * 0.4 * dry) * 0.9);
                 float wet = smoothstep(_Tide + 0.3, _Tide + 0.03, i.ws.y); c.rgb *= lerp(1, 0.55, wet); c.a = max(c.a, wet);
             }
             return c;
@@ -146,6 +147,8 @@ Shader "Game5D/World"
             {
                 UNITY_SETUP_INSTANCE_ID(i); SeeThrough(i);
                 float3 n; float4 c = Colour(i, n); n = normalize(n);
+                // In the ice age snow lies on everything that looks up, but not on living things.
+                if (_Snow > 0 && (_Local < 0.5 || _Trans > 0)) { float lie = saturate(_Snow * 1.6 - Noise(i.ws.xz * 0.23) * 0.6) * (_Trans > 0 ? 0.72 : smoothstep(0.35, 0.7, n.y + (Noise(i.ws.xz * 1.9) - 0.5) * 0.35)); c = lerp(c, float4(0.86, 0.91, 0.98, 0.35), lie * 0.94); }
                 InputData d = (InputData)0; d.positionWS = i.ws; d.positionCS = i.cs; d.normalWS = n; d.viewDirectionWS = GetWorldSpaceNormalizeViewDir(i.ws);
                 d.shadowCoord = TransformWorldToShadowCoord(i.ws); d.fogCoord = i.fog; d.bakedGI = SampleSH(n); d.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.cs); d.shadowMask = 1;
                 SurfaceData s = (SurfaceData)0; s.albedo = c.rgb; s.alpha = 1; s.occlusion = 1; s.metallic = _Metallic; s.smoothness = saturate(_Smoothness * c.a); s.normalTS = float3(0, 0, 1);

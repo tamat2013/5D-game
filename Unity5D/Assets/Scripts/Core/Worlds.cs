@@ -5,7 +5,8 @@ using UnityEngine;
 
 namespace Game5D
 {
-    /// <summary>Builds the whole world of a universe out of its Dna: land, plants, animals, the town of every age, three challenges, and a boss.</summary>
+    /// <summary>Builds a land: a river with two arms, a stone balanced where they part, a tall pillar, an old tree, and people who will come one day.
+    /// Everything that can be different from world to world hangs on a Lot, and follows the state of the land.</summary>
     public static partial class Levels
     {
         /// <summary>A place on the map with its own directions: u away from the middle of the world, v to its right.</summary>
@@ -15,31 +16,50 @@ namespace Game5D
             public Vector2 Out => Turn == 0 ? Vector2.up : Turn == 1 ? Vector2.right : Turn == 2 ? Vector2.down : Vector2.left;
             public Vector2 Right => new Vector2(Out.y, -Out.x);
             public Vector2 At(float u, float v = 0) => C + Out * u + Right * v;
-            /// <summary>The wall that faces the middle of the world, as a side of Builder.Ring.</summary>
-            public int Front => new[] { 0, 3, 2, 1 }[Turn];
         }
-        public enum Trial { Climb, Tide, Stones, Runner, Growth, Wall, Past, Lift, Door, Carousel }
-        public class Site { public Trial Kind; public Frame F; public float A, B; }
+        /// <summary>Where the river parts: between these two lines its height changes from that of an arm to that of the whole river.</summary>
+        public const float Fork0 = 57, Fork1 = 66, StoneR = 3.2f, PillarH = 18;
+        static readonly Vector2[] west = Line(0, 118, 0, 66, -16, 52, -36, 34, -47, 8, -45, -30, -51, -60, -47, -118);
+        public static readonly string[] Names = { "עמק האחו", "עמק היער", "עמק המדבר", "עמק הקרח", "עמק הפטריות", "עמק הגבישים", "עמק הגעש", "עמק הג׳ונגל", "עמק האלמוגים", "עמק הזהב" };
 
-        static readonly Trial[][] lessons =
+        /// <summary>0 on the land that drinks from the west arm, 1 on the land of the east arm. The town always lives on the near arm.</summary>
+        public static float Side(float x, int near) => Smooth(-near * 16 - 10, -near * 16 + 10, x);
+        /// <summary>How far a place is from the middle of the river.</summary>
+        public static float River(float x, float z)
         {
-            new[] { Trial.Climb, Trial.Runner, Trial.Tide }, new[] { Trial.Stones, Trial.Past, Trial.Carousel, Trial.Door }, new[] { Trial.Growth, Trial.Wall, Trial.Lift },
-            (Trial[])Enum.GetValues(typeof(Trial)),
-        };
+            float best = 1000; var p = new Vector2(-Mathf.Abs(x), z);
+            for (int i = 0; i + 1 < west.Length; i++) { var d = west[i + 1] - west[i]; float k = Mathf.Clamp01(Vector2.Dot(p - west[i], d) / d.sqrMagnitude); best = Mathf.Min(best, (p - west[i] - d * k).magnitude); }
+            return best;
+        }
+        /// <summary>The pass in the mountains on each side; there is none in the north.</summary>
+        public static Vector2 Gate(int side, float r) => side == 1 ? new Vector2(r, -20) : side == 2 ? new Vector2(0, -r) : side == 3 ? new Vector2(-r, -20) : new Vector2(0, r);
+        static float Pass(float x, float z) => z < -70 && Mathf.Abs(x) < 20 ? Mathf.Abs(x) : Mathf.Abs(x) > 70 ? Mathf.Abs(z + 20) : 100;
+        /// <summary>The stone on its way from the top of the hill into one arm of the river: roll is -1 in the west arm, 0 on the hill, 1 in the east arm.</summary>
+        public static Vector3 Boulder(Level level, float roll) { float x = roll * 16, z = 48 + 4 * Mathf.Abs(roll); return level.Ground.On(x, z, StoneR - 0.3f); }
 
-        public static Level Make(Universe universe)
+        static float Ramp(float x) => Mathf.Clamp01(x);
+        /// <summary>1 while people build in this style.</summary>
+        static float Fashion(Snap s, int style, float late) => (style == Era.Stone ? 1 : Ramp((s.Tech - style - late) * 12)) * (style == Era.Future ? 1 : Ramp((style + 1 + late - s.Tech) * 12));
+        static readonly Vector3 Away = Vector3.down * 100;
+
+        /// <summary>A new land grows out of the land the traveller came from, and out of what became of it.</summary>
+        public static Dna Grow(Dna from, Snap s, int seed)
         {
-            var dna = universe.Dna; int chapter = universe.Chapter; var dice = new Dice(dna.Seed); float s0 = dice.Range(0, 100), s1 = dice.Range(0, 100);
-            var knot = Knots.Plan(universe);
-            // A thing that belongs to one age must lie in a place that is open in every age.
-            var turns = Shuffle(dice, 0, 1, 2, 3); var kinds = Shuffle(dice, lessons[Mathf.Min(chapter, 4) - 1]).ToList(); int aged = Enumerable.Range(0, 3).Count(knot.Aged);
-            for (int i = 0; i < aged; i++) if (Slow(kinds[i])) { int k = kinds.FindIndex(i, x => !Slow(x)); (kinds[i], kinds[k]) = (kinds[k], kinds[i]); }
-            var sites = Enumerable.Range(0, 4).Select(i => { var f = new Frame { Turn = turns[i] }; f.C = f.Out * 54 + f.Right * dice.Range(-12, 12); return new Site { F = f, Kind = i < 3 ? kinds[i] : 0 }; }).ToArray();
-            bool boss = chapter % 3 == 0; var last = sites[3].F; var tide = sites.Take(3).FirstOrDefault(s => s.Kind == Trial.Tide);
-            var ponds = Shuffle(dice, 0, 1, 2, 3).Take(2).Select(q => { float a = (45 + 90 * q + dice.Range(-6, 6)) * Mathf.Deg2Rad, r = dice.Range(54, 62); return new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r; }).ToArray();
+            var dice = new Dice(seed); var d = from.Clone(); d.Seed = seed; d.Near = dice.Chance(0.5f) ? 1 : -1; float life = Mathf.Max(s.LifeW, s.LifeE), dry = Mathf.Min(s.LifeW, s.LifeE) < 0.25f ? 1 : 0, high = Mathf.Clamp01((s.Tech - 4) / 2) * s.Town;
+            float ruin = s.Ruin, lush = Mathf.Clamp01(life * 2 - 1) * (1 - ruin), cold = s.Ice; var w = new float[Dna.Biomes];
+            w[Dna.Meadow] = 0.4f; w[Dna.Forest] = 0.5f + lush; w[Dna.Desert] = 0.3f + 2 * dry; w[Dna.Ice] = 0.4f + 4 * cold; w[Dna.Mushroom] = 0.3f + lush; w[Dna.Crystal] = 0.3f + ruin + high; w[Dna.Volcano] = 0.2f + 3 * ruin; w[Dna.Jungle] = 0.3f + 1.5f * lush; w[Dna.Coral] = 0.4f; w[Dna.Gold] = 0.2f + dry + high;
+            w[from.Biome] = 0; d.Biome = dice.Weighted(w); d.Folk = dice.Weighted(new[] { 2f, 0.4f + 2 * high, 0.5f + (s.T < Era.Long * 2 ? 2 : 0), 0.2f + ruin, 0.3f + (d.Biome == Dna.Mushroom ? 2 : 0) }); d.Land = dice.Int(5);
+            d.Life = Mathf.Clamp01(0.3f + 0.5f * life + dice.Range(-0.2f, 0.2f)); d.Tech = Mathf.Clamp(high * 0.6f + dice.Range(-0.3f, 0.3f), -1, 1); d.Heat = dice.Range(-0.5f, 0.5f) + 0.5f * dry - 0.5f * cold; d.Strange = Mathf.Clamp01(from.Strange + dice.Range(0, 0.35f));
+            d.Gravity = dice.Chance(0.3f) ? dice.Range(0.7f, 0.95f) : 1; d.Giant = dice.Chance(0.25f) ? dice.Range(0.3f, 0.8f) : 0; d.Hue = dice.Range(-1, 1) * d.Strange; return d;
+        }
+
+        public static Level Make(Land land)
+        {
+            var dna = land.Dna; var dice = new Dice(dna.Seed); float s0 = dice.Range(0, 100), s1 = dice.Range(0, 100); int n = dna.Near, f = -n;
             var pits = Enumerable.Range(0, 9).Select(i => new Vector3(dice.Range(-75, 75), dice.Range(-75, 75), dice.Range(7, 12))).ToArray();
-            var trails = sites.Select(s => Line(s.F.Out.x * 6, s.F.Out.y * 6, s.F.Out.x * 24, s.F.Out.y * 24, s.F.At(-13).x, s.F.At(-13).y)).ToArray();
-            var flats = sites.Select(s => new Vector3(s.F.C.x, s.F.C.y, s.F.Turn == last.Turn ? 18 : 14)).Append(new Vector3(0, 0, 33)).ToArray();
+            var pillar = new Vector2(f * 37, -12); var mother = new Vector2(f * 22, 30); var arena = new Frame { Turn = 2, C = new Vector2(n * 20, -58) }; var spire = new Vector2(f * 20, -52); var between = new Vector2(n * 20, 33); var far = new Vector2(f * 66, -14); var colony = new Vector2(f * 68, 14);
+            var flats = new[] { new Vector3(0, 0, 33), new Vector3(0, 48, 13), new Vector3(pillar.x, pillar.y, 5), new Vector3(arena.C.x, arena.C.y, 19), new Vector3(spire.x, spire.y, 9), new Vector3(mother.x, mother.y, 5), new Vector3(between.x, between.y, 4), new Vector3(far.x, far.y, 5), new Vector3(colony.x, colony.y, 13), new Vector3(0, -84, 6), new Vector3(84, -20, 6), new Vector3(-84, -20, 6) };
+            var trails = new[] { Line(0, 6, 0, 40), Line(0, -6, 0, -110), Line(f * 6, 0, f * 25, -9, pillar.x - f * 2, pillar.y), Line(n * 6, -20, arena.C.x, arena.C.y + 16), Line(f * 5, 5, mother.x - f * 3, mother.y - 3), Line(colony.x, colony.y - 4, far.x, far.y, f * 84, -20, f * 110, -20), Line(n * 60, -20, n * 110, -20) };
 
             float Raw(float x, float z)
             {
@@ -53,158 +73,90 @@ namespace Game5D
                         foreach (var p in pits) { float d = Dist(x, z, p.x, p.y) / p.z; if (d < 1.6f) h += d < 1 ? Mathf.Lerp(-1.2f, 2.2f, d * d * d) : 2.2f * (1 - Smooth(1, 1.6f, d)); }
                         return h;
                     }
-                    case Dna.Ridges: { float n = 1 - Mathf.Abs(2 * Mathf.PerlinNoise(x * 0.028f + s0, z * 0.028f + s1) - 1); return 0.5f + 9 * Mathf.Pow(n, 5) + 0.3f * Hills(x, z); }
+                    case Dna.Ridges: { float k = 1 - Mathf.Abs(2 * Mathf.PerlinNoise(x * 0.028f + s0, z * 0.028f + s1) - 1); return 0.5f + 9 * Mathf.Pow(k, 5) + 0.3f * Hills(x, z); }
                     default: return Hills(x + s0, z + s1) * 1.2f + 2.5f * Mathf.PerlinNoise(x * 0.03f + s1, z * 0.03f + s0);
                 }
             }
             float Shape(float x, float z)
             {
-                float h = Mathf.Max(-0.2f, Raw(x, z)) * Open(x, z, flats) * (1 - 0.9f * Trail(x, z, trails, 5)) + Mountains(x, z, 82);
-                foreach (var p in ponds) { float d = Dist(x, z, p.x, p.y); if (d < 26) h = Mathf.Min(h, d < 10 ? Mathf.Lerp(-3, 0, (d - 4) / 6) : (d - 10) * 0.6f); }
-                if (tide != null)
-                {
-                    float d = Dist(x, z, tide.F.C.x, tide.F.C.y);
-                    if (d < 36) h = Mathf.Min(h, d < 21 ? Mathf.Lerp(-4.5f, 0, (d - 14) / 7) : (d - 21) * 0.8f);
-                    if (d < 21)
-                    {
-                        h = Mathf.Max(h, Mathf.Min(0.7f, 0.7f - (d - 4) * 0.85f)); var q = new Vector2(x, z) - tide.F.C;
-                        if (Vector2.Dot(q, tide.F.Out) < 0) h = Mathf.Max(h, -1.95f - Mathf.Max(0, Mathf.Abs(Vector2.Dot(q, tide.F.Right)) - 4) * 1.2f);
-                    }
-                }
-                return h;
+                float r = new Vector2(x, z).magnitude, h = Mathf.Max(-0.1f, Raw(x, z)) * Open(x, z, flats) * (1 - 0.9f * Trail(x, z, trails, 5)) + Mountains(x, z, 82) * Smooth(4.5f, 15, Pass(x, z)) + Hill(x, z, 0, 48, 13, 3.4f);
+                // The bed of the river cuts through everything. Where the stone falls it is narrow.
+                float d = River(x, z); float at = z > 45 && z < 60 ? Mathf.Lerp(1, 0.6f, Smooth(45, 48, z) * (1 - Smooth(56, 60, z))) : 1; d /= at;
+                return Mathf.Min(h, d < 4 ? -2.4f : d < 8 ? Mathf.Lerp(-2.4f, 0.4f, Smooth(4, 8, d)) : 0.4f + (d - 8) * Mathf.Lerp(0.5f, 1.7f, Smooth(74, 90, r)));
             }
-            var g = new Ground(Shape); var b = new Builder { Ground = g, Dice = dice, Dna = dna };
+            var g = new Ground(Shape); var b = new Builder { Ground = g, Dice = dice, Dna = dna }; var level = new Level { Name = Names[dna.Biome], Dna = dna, Ground = g, Spawn = new Vector3(0, 0, -11), Radius = 88, Pass = (x, z) => Pass(x, z) < 5, Pillar = pillar, Mother = mother, HighWater = History.WaterHigh, Water = _ => History.WaterMid };
 
-            var shards = sites.Take(3).Select(s => Build(b, s)).ToArray();
-            Town(b); Well(b);
-            var guard = boss ? Arena(b, last, chapter) : null; if (!boss) Landmark(b, last);
-            for (int i = 0; i < 3; i++) { shards[i].Thing = knot.Items[i]; if (knot.Aged(i)) shards[i].Eras = knot.When[i]; }
-            knot.Boss = guard; Knots.Cast(knot, sites, shards.Select(s => s.Eras).ToArray(), g);
-            float Path(float x, float z) => Mathf.Max(Trail(x, z, trails, 1.2f), 1 - Smooth(7.5f, 9, Dist(x, z, 0, 0) + 0.4f * Mathf.Sin(x) * Mathf.Cos(z)));
-            Wild(b, (x, z) => Path(x, z) > 0.02f || Dist(x, z, 0, 0) < 33 || sites.Any(s => Dist(x, z, s.F.C.x, s.F.C.y) < (s == tide ? 24 : 18)) || ponds.Any(p => Dist(x, z, p.x, p.y) < 12)
-                ? 0 : (0.25f + 0.75f * dna.Life) * (0.2f + 0.8f * Smooth(0.3f, 0.6f, Mathf.PerlinNoise(x * 0.05f + s0, z * 0.05f + s1))));
-
-            return new Level
+            Town(b); Tower(b); Colony(b, colony);
+            // The stone and the pillar. The view draws them; here they are only solid.
+            var stone = b.Box(null, 0, 0, 0, 4.6f, 5.8f, 4.6f); stone.P = Vector3.zero; stone.Live = s => Boulder(level, s.Stone);
+            b.Box(null, pillar.x, -1, pillar.y, 2, PillarH + 1, 2).Live = s => Mathf.Abs(s.FallX) + Mathf.Abs(s.FallZ) < 0.25f ? Vector3.zero : Away;
+            for (int i = 0; i < 4; i++)
             {
-                Name = universe.Name, Dna = dna, Knot = knot, Spawn = new Vector3(0, 0, -11), Portal = Vector3.zero, Ground = g, Radius = 88, Path = Path, Sites = sites.Take(3).ToArray(), Boss = guard,
-                Water = t => -1.4f - 0.9f * Mathf.Cos((HourOf(t) - 4) * Mathf.PI / 12), HighWater = -0.5f,
-                Boxes = b.Boxes.ToArray(), Props = b.Props.ToArray(), Beasts = Beasts(b, sites), Shards = shards,
+                int turn = i; bool x = i % 2 == 1; float sign = i < 2 ? 1 : -1; var c = pillar + (x ? Vector2.right : Vector2.up) * (sign * PillarH / 2); float top = Rest(g, pillar, i);
+                b.Box(null, c.x, top - 2, c.y, x ? PillarH : 2, 2, x ? 2 : PillarH).Live = s => (turn % 2 == 1 ? s.FallX : s.FallZ) * sign > 0.96f ? Vector3.zero : Away;
+            }
+            b.Box(null, mother.x, -0.5f, mother.y, 1.5f, 9, 1.5f); b.Props.Add(new PropDef { Kind = PropKind.Tree, P = g.On(mother.x, mother.y, -0.1f), Size = 2.6f, Variant = 1 });
+            foreach (int i in new[] { 0, 1, 2 }) b.Box(rocks[dna.Biome] == "Planks" ? "Rock" : rocks[dna.Biome], spire.x + (i - 1) * 0.25f, -0.5f, spire.y + (1 - i) * 0.2f, 5.4f - i * 0.5f, 7 + i * 2.25f, 5.4f - i * 0.5f);
+            for (int i = 0; i < 9; i++) { float a = i * Mathf.PI / 4.5f; b.Box("Stone", between.x + 3 * Mathf.Cos(a), -0.3f, between.y + 3 * Mathf.Sin(a), 0.7f, 1 + 0.5f * (i % 3), 0.7f); }
+            foreach (int side in new[] { 1, 2, 3 }) foreach (int k in new[] { -1, 1 }) { var p = Gate(side, 82) + (side == 2 ? new Vector2(k * 4.6f, 0) : new Vector2(0, k * 4.6f)); b.Box("Stone", p.x, g.At(p.x, p.y) - 1, p.y, 1.4f, 6, 1.4f); }
+
+            var shards = new[]
+            {
+                new ShardDef { P = new Vector3(far.x, g.At(far.x, far.y) + 1, far.y) }, new ShardDef { P = new Vector3(n * 47, -1.8f, 8) }, new ShardDef { P = new Vector3(0, LightY, 0) },
+                new ShardDef { P = new Vector3(spire.x, 12, spire.y) }, new ShardDef { P = new Vector3(between.x, g.At(between.x, between.y) + 1, between.y), Between = true },
             };
+            level.Boss = Arena(b, arena, 3 + 2 * land.Id);
+            float Path(float x, float z) => Mathf.Max(Trail(x, z, trails, 1.2f), 1 - Smooth(7.5f, 9, Dist(x, z, 0, 0) + 0.4f * Mathf.Sin(x) * Mathf.Cos(z)));
+            Wild(b, (x, z) => Path(x, z) > 0.02f || River(x, z) < 8.5f || Pass(x, z) < 7 || flats.Any(p => Dist(x, z, p.x, p.y) < p.z + (p.z > 30 ? 0 : 1)) ? 0 : (0.35f + 0.65f * dna.Life) * (0.2f + 0.8f * Smooth(0.3f, 0.6f, Mathf.PerlinNoise(x * 0.05f + s0, z * 0.05f + s1))));
+            level.Path = Path; level.Shards = shards; level.Beasts = Beasts(b); level.Boxes = b.Boxes.ToArray(); level.Props = b.Props.ToArray(); level.Lots = b.Lots.ToArray(); return level;
         }
-        static bool Slow(Trial t) => t == Trial.Growth || t == Trial.Wall || t == Trial.Past;
+        /// <summary>The height of the top of the pillar when it lies on its side.</summary>
+        public static float Rest(Ground g, Vector2 pillar, int dir)
+        {
+            var way = dir % 2 == 1 ? new Vector2(2 - dir, 0) : new Vector2(0, 1 - dir); if (River((pillar + way * 9).x, pillar.y + way.y * 9) < 6) return 0.4f;
+            float sum = 0; for (int i = 1; i <= 6; i++) { var p = pillar + way * (i * 3); sum += g.At(p.x, p.y) / 6; } return sum + 1;
+        }
+        /// <summary>A grown tree can be climbed: steps go around the trunk up to a small floor in the crown, with room for a head beside it.</summary>
+        public static void Climb(Level level, Vector2 at, Func<float> height)
+        {
+            float y = level.Ground.At(at.x, at.y); const float crown = 0.88f;
+            void Add(string skin, float x, float up, float z, float w, float h, Func<Vector3> live) => level.Extra.Add(new BoxDef { Kind = Kind.Solid, Skin = skin, P = new Vector3(at.x + x, y + up - h / 2, at.y + z), S = new Vector3(w, h, w), Live = _ => live() });
+            Add(null, 0, 0, 0, 0.9f, 12, () => height() < 1.5f ? Away : Vector3.up * (height() * crown)); Add("Planks", 0, 0, 0, 2.2f, 0.4f, () => height() < 6 ? Away : Vector3.up * (height() * crown));
+            for (int i = 0; i < 28; i++) { float a = i * 0.42f, up = 0.4f * (i + 1); Add("Planks", 1.75f * Mathf.Cos(a), up, 1.75f * Mathf.Sin(a), 1.1f, 0.25f, () => height() > 6 && height() * crown > up + 0.05f ? Vector3.zero : Away); }
+        }
+
+        // The builder of a land: which stone, which wood.
+        static readonly string[] rocks = { "Rock", "Planks", "Stone", "Ice", "Mush", "Gem", "Rock", "Planks", "Coral", "Planks" };
         static T[] Shuffle<T>(Dice dice, params T[] list) { var a = (T[])list.Clone(); for (int i = a.Length - 1; i > 0; i--) { int k = dice.Int(i + 1); (a[i], a[k]) = (a[k], a[i]); } return a; }
 
-        // ---------- the challenges ----------
-        static readonly string[] rocks = { "Rock", "Planks", "Stone", "Ice", "Mush", "Gem", "Rock", "Planks", "Coral", "Planks" };
-
-        static ShardDef Build(Builder b, Site site)
-        {
-            var f = site.F; var dice = b.Dice; int start = b.Dna.Start; string rock = rocks[b.Dna.Biome];
-            BoxDef Box(string skin, float u, float y, float v, float su, float h, float sv, Kind kind = Kind.Solid, Func<WorldState, bool> when = null)
-            { var p = f.At(u, v); bool odd = f.Turn % 2 == 1; return b.Box(skin, p.x, y, p.y, odd ? su : sv, h, odd ? sv : su, kind, when); }
-            Vector3 On(float u, float y, float v = 0) { var p = f.At(u, v); return new Vector3(p.x, y, p.y); }
-            ShardDef Shard(float u, float y) => new ShardDef { P = On(u, y) };
-            void Foot(int eras = Era.All) { Box("Stone", 0, -0.1f, 0, 1.3f, 0.35f, 1.3f).Eras = eras; }
-
-            switch (site.Kind)
-            {
-                case Trial.Climb:
-                {
-                    int n = 6 + dice.Int(4); float step = 1.3f, top = step * n + 0.6f; site.A = n;
-                    Box(rock, 0, -0.2f, 0, 2.6f, top + 0.2f, 2.6f); Box("Beam", 0, top - 0.22f, 0, 3, 0.25f, 3, Kind.Decor);
-                    for (int i = 0; i < n; i++) { float a = i * Mathf.PI / 3, u = 2.5f * Mathf.Cos(a), v = 2.5f * Mathf.Sin(a), y = step * (i + 1); Box(rock, u, y - 0.3f, v, 2, 0.3f, 2); }
-                    return Shard(0, top + 1);
-                }
-                case Trial.Tide: return Shard(0, 1.7f);
-                case Trial.Stones:
-                {
-                    bool night = dice.Chance(0.6f); site.A = night ? 0 : 12;
-                    for (int i = 0; i < 5; i++)
-                    {
-                        float top = 1.35f * (i + 1); var s = Box(night ? "Rock" : "Gold", -9 + i * 2.6f, 0.02f, 0, 2, top, 2); s.P.y = top / 2 - 0.02f;
-                        s.Move = t => new Vector3(0, -(top + 0.15f) * (night ? 1 - Night(t) : Night(t)), 0);
-                    }
-                    Box(rock, 5.3f, -0.3f, 0, 5.4f, 7.9f, 5.4f);
-                    return Shard(5.3f, 8.6f);
-                }
-                case Trial.Runner:
-                {
-                    float w = 0.7f * dice.Of(1, -1), r = 9; var s = Shard(0, 1.1f);
-                    s.Move = t => new Vector3(r * Mathf.Cos(t * w), 0, r * Mathf.Sin(t * w)); return s;
-                }
-                case Trial.Growth:
-                {
-                    bool grows = start > Era.Beasts && (start == Era.After || dice.Chance(0.6f)); float t0 = Era.Start(start); const float high = 12; site.A = grows ? -1 : 1;
-                    float H(float t) => 0.4f + (high - 0.4f) * (grows ? Smooth(t0 - 260, t0 - 30, t) : 1 - Smooth(t0 + 30, t0 + 260, t));
-                    var pole = Box(grows ? "Bark" : "Ice", 0, -0.3f, 0, 3.4f, high + 0.3f, 3.4f); pole.Move = t => new Vector3(0, H(t) - high, 0);
-                    var s = Shard(0, 1.1f); s.Move = t => new Vector3(0, H(t), 0); return s;
-                }
-                case Trial.Wall:
-                {
-                    bool back = start == Era.After || start > Era.Beasts && dice.Chance(0.5f); site.A = back ? -1 : 1;
-                    b.Eras = back ? Era.From(start, Era.After) : Era.From(0, start); b.Ring("Stone", f.C.x, -0.3f, f.C.y, 12, 8, 12, 1);
-                    foreach (int i in new[] { -1, 1 }) foreach (int k in new[] { -1, 1 }) Box("Stone", i * 5.5f, -0.3f, k * 5.5f, 2.4f, 9, 2.4f, Kind.Decor);
-                    b.Eras = Era.All; Foot();
-                    return Shard(0, 1.2f);
-                }
-                case Trial.Past:
-                {
-                    int era = start == Era.After || start > Era.Beasts && dice.Chance(0.5f) ? start - 1 : start + 1; site.A = era < start ? -1 : 1; Foot();
-                    for (int i = 0; i < 6; i++) { float a = i * Mathf.PI / 3; Box("Stone", 5 * Mathf.Cos(a), -0.2f, 5 * Mathf.Sin(a), 0.9f, 1.6f + (i % 3) * 0.8f, 0.9f); }
-                    var s = Shard(0, 1.2f); s.Eras = 1 << era; return s;
-                }
-                case Trial.Lift:
-                {
-                    const float h = 7; Box(rock, 2.2f, -0.3f, 0, 4, h + 0.3f, 4); var lift = Box("Metal", -1.6f, 0, 0, 3.4f, 0.3f, 3.4f);
-                    lift.Move = t => { float k = Mathf.Repeat(t / 26, 1); return new Vector3(0, (h - 0.35f) * (Smooth(0.12f, 0.4f, k) - Smooth(0.62f, 0.9f, k)), 0); };
-                    foreach (int k in new[] { -1, 1 }) Box("Beam", 0.1f, 0, k * 1.9f, 0.2f, h, 0.2f, Kind.Decor);
-                    return Shard(2.2f, h + 1);
-                }
-                case Trial.Door:
-                {
-                    float open = dice.Of(4, 12, 19); site.A = open; b.Ring("Stone", f.C.x, -0.3f, f.C.y, 12, 8, 12, 1, f.Front, 3, 3.8f);
-                    Box("Door", -5.5f, 0, 0, 0.4f, 3.5f, 3, Kind.Solid, w => Mathf.Repeat(HourOf(w.T) - open, 24) > 3); Foot();
-                    return Shard(0, 1.2f);
-                }
-                default:
-                {
-                    float w = 0.22f * dice.Of(1, -1); site.A = w; Foot();
-                    for (int i = 0; i < 6; i++)
-                    {
-                        float a = i * Mathf.PI / 4; var p = Box(rock, 0, -0.2f, 0, 2.7f, 6, 2.7f);
-                        p.Move = t => new Vector3(4.2f * Mathf.Cos(a + t * w), 0, 4.2f * Mathf.Sin(a + t * w));
-                    }
-                    return Shard(0, 1.2f);
-                }
-            }
-        }
-
-        // ---------- the town of every age ----------
+        /// <summary>Sixteen houses around the square. How many of them stand follows the number of people, and their style follows what they know.</summary>
         static void Town(Builder b)
         {
-            var dna = b.Dna; var dice = b.Dice;
-            if (dna.Folk == Dna.Nobody) { Stones(b); return; }
+            var dna = b.Dna; var dice = b.Dice; if (dna.Folk == Dna.Nobody) { Stones(b); return; }
+            var ranks = Shuffle(dice, 0, 1, 2, 3);
             for (int q = 0; q < 4; q++) for (int i = 0; i < 4; i++)
             {
-                float a = (45 + 90 * q + (i < 2 ? (i * 2 - 1) * 24 : 0)) * Mathf.Deg2Rad, r = i < 2 ? 23 : i == 2 ? 15.5f : 27.5f, x = r * Mathf.Cos(a), z = r * Mathf.Sin(a); int plot = q * 4 + i;
+                float a = (45 + 90 * q + (i < 2 ? (i * 2 - 1) * 24 : 0)) * Mathf.Deg2Rad, r = i < 2 ? 23 : i == 2 ? 15.5f : 27.5f, x = r * Mathf.Cos(a), z = r * Mathf.Sin(a); int plot = q * 4 + i, rank = (i == 2 ? 0 : i == 3 ? 3 : i + 1) * 4 + ranks[q];
                 // The door looks at the square.
-                int door = Mathf.Abs(x) > Mathf.Abs(z) ? (x > 0 ? 3 : 1) : z > 0 ? 0 : 2; bool big = i == 3;
-                for (int style = Era.Stone; style <= Era.Future; style++)
-                {
-                    int mask = 0; for (int e = Era.Stone; e <= Era.Future; e++) if (dna.Style(e) == style) mask |= 1 << e;
-                    if (mask == 0 || dice.Chance(style == Era.Stone ? 0.35f : 0.12f)) continue;
-                    b.Eras = mask; House(b, style, x, z, door, big, plot);
-                }
-                b.Eras = 1 << Era.After; if (dice.Chance(0.75f)) Wreck(b, x, z, dna.Folk == Dna.Robots ? "Metal" : "Concrete", false);
-                b.Eras = 1 << Era.Ruin; Wreck(b, x, z, "Burnt", true);
-                b.Eras = Era.All;
+                int door = Mathf.Abs(x) > Mathf.Abs(z) ? (x > 0 ? 3 : 1) : z > 0 ? 0 : 2; bool big = i == 3; float late = dice.Next() * 0.12f;
+                for (int style = Era.Stone; style <= Era.Future; style++) { int age = style; b.Hang(age == Era.Future ? 36 : age == Era.City ? 24 : 10, s => Ramp(s.Town * 16 - rank) * Fashion(s, age, late)); House(b, style, x, z, door, big, plot); }
+                if (dice.Chance(0.75f)) { b.Hang(7, s => Ramp(s.Old * 16 - rank)); Wreck(b, x, z, dna.Folk == Dna.Robots ? "Metal" : "Concrete", false); }
+                b.Hang(5, s => Ramp(s.Ruin * 3 - 0.2f * i)); Wreck(b, x, z, "Burnt", true); b.Lot = null;
             }
         }
-        /// <summary>The well in the middle of the square, where everybody meets.</summary>
-        static void Well(Builder b)
+        public const float LightY = 15.4f;
+        /// <summary>The tower grows as long as more people than the land needs live here. Stairs go around it.</summary>
+        static void Tower(Builder b)
         {
-            b.Eras = Era.From(Era.Ancient, Era.After); b.Box("Stone", 0, -0.2f, 0, 1.9f, 1, 1.9f); b.Box("Water", 0, 0.74f, 0, 1.4f, 0.1f, 1.4f, Kind.Decor);
-            foreach (int i in new[] { -1, 1 }) b.Box("Beam", i * 0.8f, 0.7f, 0, 0.16f, 1.7f, 0.16f, Kind.Decor); b.Box("Beam", 0, 2.35f, 0, 2.1f, 0.16f, 0.2f, Kind.Decor); b.Eras = Era.All;
+            b.Box("Stone", 0, -0.4f, 0, 2.2f, 0.7f, 2.2f); if (b.Dna.Folk == Dna.Nobody) return; string wall = b.Dna.Folk == Dna.Robots ? "Metal" : "Marble";
+            b.Box(wall, 0, -14.6f, 0, 1.8f, 14.4f, 1.8f).Live = s => Vector3.up * Mathf.Clamp(s.Tower, 0, 14.4f); 
+            for (int i = 0; i < 36; i++) { float a = i * 0.36f, top = 0.4f * (i + 1); b.Box(i % 6 == 5 ? "Gold" : "Stone", 1.9f * Mathf.Cos(a), top - 0.4f, 1.9f * Mathf.Sin(a), 1.35f, 0.4f, 1.35f).Live = s => s.Tower >= top ? Vector3.zero : Away; }
+        }
+        /// <summary>The village on the far bank, if somebody could ever cross the river.</summary>
+        static void Colony(Builder b, Vector2 c)
+        {
+            if (b.Dna.Folk == Dna.Nobody) return;
+            for (int i = 0; i < 4; i++) { float a = (45 + i * 90) * Mathf.Deg2Rad; int k = i; b.Hang(9, s => Ramp(s.Colony * 4 - k)); House(b, i == 3 ? Era.Stone : Era.Village, c.x + 8.5f * Mathf.Cos(a), c.y + 8.5f * Mathf.Sin(a), Mathf.Sin(a) > 0 ? 0 : 2, false, 20 + i); } b.Lot = null;
         }
         static void House(Builder b, int style, float x, float z, int door, bool big, int plot)
         {
@@ -259,7 +211,7 @@ namespace Game5D
             var dice = b.Dice; int n = 3 + dice.Int(3);
             for (int i = 0; i < n; i++) { bool ns = dice.Chance(0.5f); float l = dice.Range(1.6f, 5), h = dice.Range(0.8f, burnt ? 3.4f : 6.5f); b.Box(skin, x + dice.Range(-3, 3), -0.3f, z + dice.Range(-3, 3), ns ? l : 0.45f, h + 0.3f, ns ? 0.45f : l); }
             if (burnt) b.Box("Ember", x, -0.12f, z, dice.Range(1.5f, 4), 0.15f, dice.Range(1.5f, 4), Kind.Decor);
-            else { b.Plant(x + dice.Range(-2, 2), z + dice.Range(-2, 2), 1.3f); for (int i = 0; i < 3; i++) b.Props.Add(new PropDef { Kind = PropKind.Bush, P = new Vector3(x + dice.Range(-3.5f, 3.5f), 0, z + dice.Range(-3.5f, 3.5f)), Turn = dice.Next() * 360, Size = dice.Range(1, 1.8f), Eras = b.Eras }); }
+            else { b.Plant(x + dice.Range(-2, 2), z + dice.Range(-2, 2), 1.3f); for (int i = 0; i < 3; i++) b.Props.Add(new PropDef { Kind = PropKind.Bush, P = new Vector3(x + dice.Range(-3.5f, 3.5f), 0, z + dice.Range(-3.5f, 3.5f)), Turn = dice.Next() * 360, Size = dice.Range(1, 1.8f), Eras = b.Eras, Lot = b.Lot }); }
         }
         /// <summary>Nobody ever lived here: rings of stones and old plants stand where the town would be.</summary>
         static void Stones(Builder b)
@@ -280,61 +232,44 @@ namespace Game5D
             string[] first = { "ענק ", "שומר ", "נחש " }, of = { "האבן", "היער", "החול", "הקרח", "הנבגים", "הגביש", "הלבה", "השורשים", "האלמוג", "הזהב" };
             return new BossDef { Kind = kind, P = new Vector3(f.C.x, 0, f.C.y), Hits = Mathf.Min(7, 2 + chapter / 3), Speed = Mathf.Min(1.8f, 0.85f + chapter * 0.05f), Skin = rocks[b.Dna.Biome] == "Planks" ? "Rock" : rocks[b.Dna.Biome], Name = first[kind] + of[b.Dna.Biome], Seed = dice.Next() * 6 };
         }
-        static void Landmark(Builder b, Frame f)
-        {
-            var dna = b.Dna; var dice = b.Dice; float x = f.C.x, z = f.C.y;
-            if (dna.Biome == Dna.Desert || dna.Folk == Dna.Nobody && dna.Biome == Dna.Gold)
-            {   // A pyramid that can be climbed.
-                b.Eras = Era.From(Era.Ancient, Era.Ruin); for (int i = 0; i < 11; i++) b.Box("Mud", x, i * 1.15f - 0.3f, z, 22 - i * 1.95f, 1.45f, 22 - i * 1.95f); b.Box("Gold", x, 12.4f, z, 1.6f, 1.2f, 1.6f); b.Eras = Era.All;
-            }
-            else if (dna.Folk == Dna.Nobody) { b.Eras = Era.From(Era.Stone, Era.After); b.Plant(x, z, 5); b.Eras = Era.All; }
-            else
-            {   // They put up a statue of themselves.
-                b.Eras = Era.From(Era.Ancient, Era.Ruin); string who = Folk(dna); float size = dna.Folk == Dna.Dinos ? 2 : 6; b.Box("Stone", x, -0.3f, z, 7, 2.3f, 7); b.Box("Stone", x, 0, z, 9, 0.6f, 9);
-                b.Props.Add(new PropDef { Kind = PropKind.Model, Model = who, Skin = dice.Of("Marble", "Gold", "Rock"), P = new Vector3(x, 2, z), Turn = (f.Turn * 90 + 180) % 360, Size = size, Eras = b.Eras }); b.Box(null, x, 2, z, 2.6f, 8, 2.6f); b.Eras = Era.All;
-            }
-        }
         public static string Folk(Dna d) => d.Folk == Dna.Robots ? "Robot" : d.Folk == Dna.Dinos ? "Dino" : d.Folk == Dna.Fungi ? "Mushroom" : "Person";
 
         // ---------- the wild ----------
+        /// <summary>Every plant hangs on the life of its own side of the land: the greener it is, the more of them stand. Where the water is gone they die.</summary>
         static void Wild(Builder b, Func<float, float, float> density)
         {
-            var taken = new List<Vector2>(); var dice = b.Dice; int alive = Era.From(Era.Beasts, Era.After); float big = 1 + b.Dna.Giant * 0.8f, gap = 3.6f + b.Dna.Giant * 2;
-            for (int i = 0; i < 1500; i++)
+            var taken = new List<Vector2>(); var dice = b.Dice; float big = 1 + b.Dna.Giant * 0.8f, gap = 3.6f + b.Dna.Giant * 2; int near = b.Dna.Near; float[] need = { 0.08f, 0.25f, 0.42f, 0.56f, 0.86f }; var alive = new Lot[10]; var dead = new Lot[2];
+            for (int i = 0; i < 10; i++) { int side = i / 5; float from = need[i % 5]; alive[i] = b.Hang(9, s => Ramp(((side == 0 ? s.LifeW : s.LifeE) - from) * 9)); }
+            for (int i = 0; i < 2; i++) { int side = i; dead[i] = b.Hang(7, s => Ramp((0.3f - (side == 0 ? s.LifeW : s.LifeE)) * 6) * Ramp((s.T - 500) / 80)); }
+            for (int i = 0; i < 1700; i++)
             {
-                float x = dice.Range(-83, 83), z = dice.Range(-83, 83), pick = dice.Next(), size = dice.Range(1.1f, 1.9f), y = b.Ground.At(x, z);
+                float x = dice.Range(-83, 83), z = dice.Range(-83, 83), pick = dice.Next(), size = dice.Range(1.1f, 1.9f), y = b.Ground.At(x, z); int side = Side(x, near) < 0.5f ? 0 : 1; b.Lot = null;
                 if (x * x + z * z > 83 * 83 || y < -0.3f || !dice.Chance(density(x, z)) || b.Ground.Slope(x, z).magnitude > 0.7f || taken.Any(p => (p - new Vector2(x, z)).sqrMagnitude < gap * gap)) continue;
-                taken.Add(new Vector2(x, z));
-                if (pick < 0.72f)
-                {
-                    // Cities need room: some of the plants are not there while the town is big.
-                    b.Eras = dice.Chance(0.2f + 0.3f * Mathf.Max(0, b.Dna.Tech)) ? alive & ~Era.Mask(Era.City, Era.Future) : alive; b.Plant(x, z, size * big);
-                    if (dice.Chance(0.45f)) { b.Eras = 1 << Era.Ruin; b.Model("DeadTree", x, z, size * big, dice.Next() * 360); }
-                    if (dice.Chance(0.3f)) b.Props.Add(new PropDef { Kind = PropKind.Rock, P = b.Ground.On(x, z, -0.15f), Turn = dice.Next() * 360, Size = size, Eras = 1 << Era.Dawn });
-                }
-                else b.Props.Add(pick < 0.88f ? new PropDef { Kind = PropKind.Bush, P = b.Ground.On(x, z), Turn = dice.Next() * 360, Size = size * big, Eras = alive } : new PropDef { Kind = PropKind.Rock, P = b.Ground.On(x, z, -0.15f), Turn = dice.Next() * 360, Size = size * 0.55f });
-                b.Eras = Era.All;
+                taken.Add(new Vector2(x, z)); b.Lot = alive[side * 5 + dice.Int(5)];
+                if (pick < 0.72f) { b.Plant(x, z, size * big); if (dice.Chance(0.4f)) { b.Lot = dead[side]; b.Model("DeadTree", x, z, size * big, dice.Next() * 360); } }
+                else if (pick < 0.88f) b.Props.Add(new PropDef { Kind = PropKind.Bush, P = b.Ground.On(x, z), Turn = dice.Next() * 360, Size = size * big, Lot = b.Lot });
+                else b.Props.Add(new PropDef { Kind = PropKind.Rock, P = b.Ground.On(x, z, -0.15f), Turn = dice.Next() * 360, Size = size * 0.55f });
             }
+            b.Lot = null;
         }
 
-        static BeastDef[] Beasts(Builder b, Site[] sites)
+        static BeastDef[] Beasts(Builder b)
         {
             var dna = b.Dna; var dice = b.Dice; var all = new List<BeastDef>();
-            void Add(int n, string model, int eras, float near, float far, float size, float speed, float fly = 0)
+            void Add(int n, string model, int eras, float near, float far, float size, float speed, float fly = 0, Func<int, Func<Snap, float>> much = null)
             {
                 for (int i = 0; i < n; i++)
                 {
-                    float a = dice.Next() * 6.283f, r = dice.Range(near, far), loop = Mathf.Min(dice.Range(4, 12), far > 30 ? 12 : 5);
-                    all.Add(new BeastDef { Model = model, C = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r, R = loop, Speed = speed / loop * dice.Of(1, -1), Phase = dice.Next() * 6.283f, Size = size * dice.Range(0.85f, 1.15f), Fly = fly * dice.Range(0.8f, 1.3f), Eras = eras });
+                    Vector2 c = default; float loop = Mathf.Min(dice.Range(4, 12), far > 30 ? 12 : 5); for (int k = 0; k < 20; k++) { float a = dice.Next() * 6.283f, r = dice.Range(near, far); c = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r; if (fly > 0 || River(c.x, c.y) > loop + 8) break; }
+                    all.Add(new BeastDef { Model = model, C = c, R = loop, Speed = speed / loop * dice.Of(1, -1), Phase = dice.Next() * 6.283f, Size = size * dice.Range(0.85f, 1.15f), Fly = fly * dice.Range(0.8f, 1.3f), Eras = eras, Talks = much != null, Lot = much == null ? null : b.Hang(0, much(i)) }); b.Lot = null;
                 }
             }
-            string who = Folk(dna); float grow = 1 + dna.Giant * 0.5f; int towns = Era.From(Era.Stone, Era.Future);
+            string who = Folk(dna); float grow = 1 + dna.Giant * 0.5f;
             Add(6, "Dino", dna.Folk == Dna.Dinos ? Era.From(Era.Beasts, Era.After) : 1 << Era.Beasts, 30, 72, 1.5f * grow, 1.1f); Add(4, "Bird", 1 << Era.Beasts, 10, 60, 2.2f, 4, 17);
             Add(5, "Mammoth", 1 << Era.Stone, 34, 70, grow, 0.8f); Add(5, "Bird", Era.From(Era.Stone, Era.After), 10, 65, 0.6f, 3, 13);
-            if (dna.Folk != Dna.Nobody && dna.Folk != Dna.Dinos) Add(9, who, towns, 9, 24, (dna.Folk == Dna.Fungi ? 0.33f : 1) * grow, 1);
-            if (dna.Folk == Dna.Dinos) Add(7, "Dino", towns, 9, 22, 0.4f, 1);
-            if (dna.Folk == Dna.People) Add(5, "Robot", Era.Mask(Era.Future), 9, 24, 1, 1.4f);
-            if (dna.Folk == Dna.Robots) Add(3, "Robot", 1 << Era.After, 9, 24, 1, 0.5f);
+            if (dna.Folk == Dna.Nobody) return all.ToArray();
+            Add(10, who, Era.All, 8, 22, dna.Folk == Dna.Fungi ? 0.33f : dna.Folk == Dna.Dinos ? 0.4f : grow, 1, 0, i => s => Ramp(s.Town * 13 - i));
+            if (dna.Folk == Dna.People) Add(4, "Robot", Era.All, 9, 22, 1, 1.4f, 0, i => s => Ramp(s.Town * 6 - i) * Ramp((s.Tech - 6) * 9));
             return all.ToArray();
         }
     }

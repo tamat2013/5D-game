@@ -7,7 +7,7 @@ namespace Game5D
 {
     public struct Box { public BoxDef Def; public Vector3 P, H; }
     /// <summary>Dir is world (x, z). Face is where the hero looks: it decides which way time runs.</summary>
-    public struct MoveInput { public Vector2 Dir, Face; public bool Jump, Hold, Flip, Run, Phase; public float Up, Size; public int Turn; }
+    public struct MoveInput { public Vector2 Dir, Face; public bool Jump, Hold, Flip, Run, Phase; public float Up, Size, Cross; public int Turn; public bool Fifth; }      // Fifth: walk along the fifth dimension, Cross -1 or 1
     public enum GameEvent { Jump, Fork, Shift, Splash, Shard, Win, Reach, Phase, Press, Flip, Hit, Hurt, BossDown, Doom, Power, Talk, Take, Put }
 
     /// <summary>All game rules, without rendering. The world is a pure function of world time and of the Dna of the universe.</summary>
@@ -31,11 +31,11 @@ namespace Game5D
         public Simulation(Level level) { Level = level; Pos = lastSafe = level.Spawn; StartVisitor(); }
 
         public bool Phased => W > PhaseW;
-        public float Hour => Level.Hour(T);
-        public float Water => Level.Water(T);
+        public float Hour => To == null ? Level.Hour(T) : Mathf.LerpAngle(Level.Hour(from.T) * 15, Level.Hour(to.T) * 15, K) / 15;
+        public float Water => WaterAt(Pos.x, Pos.z);
         public bool PortalOpen => Verses == null && Shards.Count == Level.Shards.Length;
         /// <summary>The age of this universe right now, as a bit.</summary>
-        public int Age => Verses == null ? Era.All : 1 << Era.At(T, Here.End);
+        public int Age => Verses == null ? Era.All : S.Ruin > 0.5f ? 1 << Era.Ruin : 1 << Era.At(T);
         public Vector3 ShardAt(int i) => Level.Shards[i].At(T);
 
         // ---------- body ----------
@@ -47,14 +47,14 @@ namespace Game5D
 
         // ---------- the world as a function of (time, universe) ----------
         public WorldState State() => new WorldState { T = T, Flags = Flags };
-        public bool Exists(BoxDef d) => (d.Eras & Age) != 0 && (d.When == null || d.When(State()));
-        public Vector3 Center(BoxDef d) => d.Move == null ? d.P : d.P + d.Move(T);
+        public bool Exists(BoxDef d) => (d.Eras & Age) != 0 && (d.Lot == null || d.Lot.Now > 0.02f) && (d.When == null || d.When(State()));
+        public Vector3 Center(BoxDef d) { var p = d.P; if (d.Move != null) p += d.Move(T); if (d.Lot != null) p += d.Lot.Drop; if (d.Live != null) p += d.Live(S); return p; }
 
         /// <summary>Every box that exists now and is close to p.</summary>
         public List<Box> Near(Vector3 p, float reach = 3)
         {
             near.Clear(); int age = Age;
-            foreach (var d in Level.Boxes)
+            foreach (var d in Level.Extra.Count == 0 ? Level.Boxes : Level.Boxes.Concat(Level.Extra))
             {
                 if (d.Kind == Kind.Decor || (d.Eras & age) == 0) continue;
                 var c = Center(d); var h = d.S / 2;
@@ -84,7 +84,7 @@ namespace Game5D
                 for (int k = 0; k < 16; k++)
                 {
                     float a = k * Mathf.PI / 8; var p = Pos + new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
-                    float g = Level.Ground.At(p.x, p.z);
+                    float g = FloorAt(p.x, p.z);
                     if (g > Pos.y + 1) continue;
                     p.y = Mathf.Max(p.y, g);
                     if (!Colliding(p, Radius, boxes)) { Pos = p; return; }
@@ -107,6 +107,7 @@ namespace Game5D
             if (input.Dir != Vector2.zero || input.Jump || input.Phase) Started = true;
             var boxes = Near(Pos);
             if (Level.FourD) Visit(dt, input, boxes);
+            if (Verses != null && (input.Fifth && input.Cross != 0 || To != null)) { Beyond(dt, input); return; } Pulled = false;
             if (stun > 0) { stun -= dt; input.Dir = Vector2.zero; input.Jump = false; }
 
             var want = Vector2.ClampMagnitude(input.Dir, 1) * (Level.FourD ? Speed * Mathf.Pow(Size, 0.45f) : input.Run ? RunSpeed * Legs : Speed * Mathf.Sqrt(Legs));
@@ -124,25 +125,40 @@ namespace Game5D
             floor = null; Grounded = false;
             MoveFlat(0, Vel.x * dt, boxes, stood); MoveFlat(2, Vel.z * dt, boxes, stood);
             MoveUp(Vel.y * dt, boxes);
-            Land(dt, stood && !jumped); if (Verses != null) Aside();
+            LandOn(dt, stood && !jumped);
 
             var moved = new Vector2(Pos.x - before.x, Pos.z - before.z) / dt;
-            float oldT = T;
+            float oldT = T; var stand = floor == null ? Vector3.zero : Center(floor);
             if (Level.FourD) { Rate = Started ? 1 : 0; T += Rate * dt; } else RunTime(dt, moved, Pos.y - before.y, input);
-            if (!Phased) { if (T != oldT) FollowWorld(oldT); if (Verses == null) Touch(); if (Level.FourD) PressPlate(); else { Fight(dt, Mathf.Abs(T - oldT) > 1e-5f); if (Talk != null && !Hears(Talk, 3.6f)) Talk = null; } }
+            if (T != oldT) Settle();
+            if (!Phased)
+            {
+                if (T != oldT) FollowWorld(stand);
+                if (Verses == null) Touch(); else { Touch5(); Fight(dt, Mathf.Abs(T - oldT) > 1e-5f); if (Said != null && Listener() != Teller) Said = null; Leave(); }
+                if (Level.FourD) PressPlate();
+            }
 
-            if (Water - Level.Ground.At(Pos.x, Pos.z) > Wade && Pos.y < Water - Wade)
-            { Pos = lastSafe; Vel = Vector3.zero; Grounded = false; Events.Enqueue(GameEvent.Splash); }
+            Sink();
         }
+        /// <summary>On the way between two worlds the body stands still, and the land around it rises, sinks and flows.</summary>
+        void Beyond(float dt, MoveInput input)
+        {
+            var stand = floor == null ? Vector3.zero : Center(floor); var under = floor; Vel = Vector3.zero; Rate = 0; Said = null; Cross(dt, input.Fifth ? input.Cross : 0); Settle();
+            if (floor != null && !Exists(floor)) floor = null; FollowWorld(stand); if (under == null && Grounded) Pos.y = FloorAt(Pos.x, Pos.z); if (Pos.y > FloorAt(Pos.x, Pos.z) + 0.3f && floor == null) Grounded = false; Touch5(); BossNow(); Sink();
+        }
+        /// <summary>Out through a pass in the mountains.</summary>
+        void Leave() { if (new Vector2(Pos.x, Pos.z).magnitude > 101) Pass(Pos.z < -60 ? 2 : Pos.x > 0 ? 1 : 3); }
+        bool Outside(float x, float z) => new Vector2(x, z).magnitude > Level.Radius && (Level.Pass == null || !Level.Pass(x, z));
 
-        bool TooSteep(float x, float z) => Level.Ground.Slope(x, z).magnitude > MaxSlope;
+        void Sink() { if (Ice < 0.5f && Water - Level.Ground.At(Pos.x, Pos.z) > Wade && Pos.y < Water - Wade) { Pos = lastSafe; Vel = Vector3.zero; Grounded = false; floor = null; Events.Enqueue(GameEvent.Splash); } }
+        bool TooSteep(float x, float z) => Ice > 0.5f && WaterAt(x, z) > Level.Ground.At(x, z) ? false : Level.Ground.Slope(x, z).magnitude > MaxSlope;
 
         void MoveFlat(int axis, float delta, List<Box> boxes, bool stood)
         {
             if (delta == 0) return;
             var from = Pos; Pos[axis] += delta; float r = Radius;
-            float g = Level.Ground.At(Pos.x, Pos.z);
-            if (new Vector2(Pos.x, Pos.z).magnitude > Level.Radius || (g > Pos.y + Eps && TooSteep(Pos.x, Pos.z) && g > Level.Ground.At(from.x, from.z)))
+            float g = FloorAt(Pos.x, Pos.z);
+            if (Outside(Pos.x, Pos.z) || (g > Pos.y + Eps && TooSteep(Pos.x, Pos.z) && g > FloorAt(from.x, from.z)))
             { Pos = from; Vel[axis] = 0; return; }
             foreach (var b in boxes)
             {
@@ -166,9 +182,9 @@ namespace Game5D
             }
         }
 
-        void Land(float dt, bool stick)
+        void LandOn(float dt, bool stick)
         {
-            float g = Level.Ground.At(Pos.x, Pos.z);
+            float g = FloorAt(Pos.x, Pos.z);
             if (Phased) { Pos.y = Mathf.Max(Pos.y, g); return; }
             if (floor != null && Pos.y > g) return;
             if (Pos.y > g + (stick ? 0.35f : 0)) return;
@@ -178,7 +194,7 @@ namespace Game5D
             if (steep)
             {
                 var down = -Level.Ground.Slope(Pos.x, Pos.z).normalized * (7 * dt); var p = Pos + new Vector3(down.x, 0, down.y);
-                if (!Colliding(p, Radius, Near(Pos))) { p.y = Level.Ground.At(p.x, p.z); Pos = p; }
+                if (!Colliding(p, Radius, Near(Pos))) { p.y = FloorAt(p.x, p.z); Pos = p; }
                 return;
             }
             Grounded = true;
@@ -186,13 +202,13 @@ namespace Game5D
         }
 
         /// <summary>World time moved: things that move carry the hero or push them aside.</summary>
-        void FollowWorld(float oldT)
+        void FollowWorld(Vector3 stand)
         {
-            if (floor?.Move != null) Pos += floor.Move(T) - floor.Move(oldT);
+            if (floor != null) { var d = Center(floor) - stand; if (d.y > -50) Pos += d; else { floor = null; Grounded = false; } }
             var boxes = Near(Pos); float r = Radius;
             foreach (var b in boxes)
             {
-                if (b.Def.Move == null || !Overlaps(b, Pos, r, Tall)) continue;
+                if (b.Def.Static || !Overlaps(b, Pos, r, Tall)) continue;
                 int axis = 0; float best = float.MaxValue;
                 for (int i = 0; i < 3; i++)
                 {
@@ -202,7 +218,7 @@ namespace Game5D
                 }
                 Pos[axis] += best;
             }
-            Pos.y = Mathf.Max(Pos.y, Level.Ground.At(Pos.x, Pos.z));
+            Pos.y = Mathf.Max(Pos.y, FloorAt(Pos.x, Pos.z));
             Eject();
         }
 

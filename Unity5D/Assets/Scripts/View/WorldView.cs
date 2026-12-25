@@ -17,7 +17,7 @@ namespace Game5D.View
         readonly List<Group> groups = new List<Group>(); readonly List<(BoxDef def, Transform tr)> movers = new List<(BoxDef, Transform)>();
         readonly List<(Transform tr, Figure4D fig)> shards = new List<(Transform, Figure4D)>();
         readonly List<Light> lamps = new List<Light>();
-        readonly HeroRig rig; readonly Figure4D hero; readonly Transform heroTr, shadowTr, portal, portalRay; Transform water;
+        readonly HeroRig rig; readonly Figure4D hero; readonly Transform heroTr, shadowTr, portal, portalRay; Transform water; Material shardGlow;
         readonly Material glass, glow, timelineGlow, heroGlow, shadowMat, portalGlow, rayMat, openRay; readonly ParticleSystem dust;
         readonly List<Object> owned = new List<Object>();
         readonly Transform[] hands = new Transform[2]; readonly Figure4D[] hands4 = new Figure4D[2]; readonly Quaternion[] lag = { Quaternion.identity, Quaternion.identity }; readonly List<Renderer> own = new List<Renderer>(); bool eyes; float stride, reaching;
@@ -30,13 +30,13 @@ namespace Game5D.View
             timelineGlow = Glow(Color.cyan, 1); heroGlow = Glow(Color.cyan, 1); portalGlow = Glow(Color.white, 1); rayMat = Glass(Gold, 0.42f, 1.6f); openRay = Glass(new Color(0.35f, 1, 0.5f), 0.5f, 1.6f);
             Shader.SetGlobalFloat("_Shore", sim.Level.HighWater); Shader.SetGlobalFloat("_Phase", 0);
             var dna = sim.Level.Dna; aura = dna == null ? Color.cyan : Color.HSVToRGB(Mathf.Repeat(dna.Hue + 0.5f, 1), 0.7f, 1); neon = Glow(aura, 1.3f); ember = Glow(new Color(1, 0.3f, 0.05f), 1.8f);
-            BuildLand(); BuildBoxes(); BuildProps(); BuildThings(); BuildBeasts(); BuildFolk(); BuildBoss(); PrepareFields(); Paint();
+            BuildLand(); BuildBoxes(); BuildProps(); BuildThings(); BuildBeasts(); BuildNature(); BuildBoss(); PrepareFields(); Paint();
 
             var ray = new MeshKit(); ray.Ray(0.55f, 60); var rayMesh = ray.ToMesh();
             Transform Ray(Transform at, Material m) { var t = Make("Light beam", rayMesh, m).transform; t.SetParent(at, false); t.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off; return t; }
             if (sim.Level.FourD) { portal = Prop("Portal", portalGlow, root.transform); portal.position = sim.Level.Portal; portalRay = Ray(portal, openRay); }
-            var shardMat = Glow(new Color(1, 0.8f, 0.15f), 1.3f);
-            for (int i = 0; sim.Level.FourD && i < sim.Level.Shards.Length; i++)
+            var shardMat = shardGlow = Glow(new Color(1, 0.8f, 0.15f), 1.3f);
+            for (int i = 0; i < sim.Level.Shards.Length; i++)
             {
                 var fig = Figure4D.Shard(); var holder = new GameObject("Crystal").transform; holder.SetParent(root.transform, false);
                 Make("Gem", fig.Slice, shardMat, Named("Gold")).transform.SetParent(holder, false); Ray(holder, rayMat); shards.Add((holder, fig));
@@ -108,19 +108,20 @@ namespace Game5D.View
         // ---------- every frame ----------
         public void Refresh(float dt, Transform cam, bool first)
         {
-            var eye = cam.position; RefreshAges(); Paint(); Grow(eye); foreach (var f in fields) if ((f.Eras & sim.Age) != 0) f.Draw(eye); Eyes(dt, cam, first);
+            var eye = cam.position; RefreshAges(); RefreshLots(); Paint(); Grow(eye); foreach (var f in fields) if ((f.Eras & sim.Age) != 0) f.Draw(eye, sim.Here != null && f.Cell == Cell ? Green : null); Eyes(dt, cam, first);
             var color = ColorOf(sim); var state = sim.State(); float night = Look.Night;
             timelineGlow.SetColor("_BaseColor", color); heroGlow.SetColor("_BaseColor", color * 1.15f);
 
             Shader.SetGlobalFloat("_Tide", sim.Water); Shader.SetGlobalFloat("_Phase", Mathf.Clamp01(sim.W / Simulation.PhaseW));
             if (water != null) water.position = Vector3.up * sim.Water;
             foreach (var g in groups) g.Solid.gameObject.SetActive((g.Eras & sim.Age) != 0 && g.When(state));
-            foreach (var (def, tr) in movers) if ((def.Eras & sim.Age) != 0) tr.position = sim.Center(def);
+            foreach (var (def, tr) in movers) if ((def.Eras & sim.Age) != 0) { var at = sim.Center(def); tr.position = at; if (def.Live != null) tr.gameObject.SetActive(at.y > -50); }
             RefreshBeasts(eye); RefreshBoss(dt);
 
             for (int i = 0; i < shards.Count; i++)
             {
-                var (tr, fig) = shards[i]; bool here = !sim.Shards.Contains(i); tr.gameObject.SetActive(here); if (!here) continue;
+                var (tr, fig) = shards[i]; var def = sim.Level.Shards[i]; bool here = !sim.Shards.Contains(i) && (sim.Verses == null || (def.Eras & sim.Age) != 0); tr.gameObject.SetActive(here); if (!here) continue;
+                if (def.Between) tr.GetChild(0).GetComponent<MeshRenderer>().sharedMaterials = sim.Solid(def) ? new[] { shardGlow, Named("Gold") } : new[] { ghost, ghost };
                 tr.position = sim.ShardAt(i);
                 // The crystals turn in 4D, so their slice changes shape.
                 fig.Update(sim.T * 1.3f + i, sim.T * 0.9f + 0.4f, 0.16f * Mathf.Sin(sim.T * 1.7f));
@@ -135,7 +136,7 @@ namespace Game5D.View
             if (named.TryGetValue("Glazing", out var panes)) panes.SetColor("_EmissionColor", (age & Era.Mask(Era.After, Era.Ruin)) != 0 ? Color.black : new Color(1, 0.72f, 0.4f) * night * 0.9f);
             foreach (var l in lamps) l.enabled = (l.transform.position - eye).sqrMagnitude < 1600;
 
-            RefreshHero(dt, color); RefreshThings(dt, cam, first); RefreshFolk(dt); RefreshItems(cam, first); RefreshSeams();
+            RefreshHero(dt, color); RefreshThings(dt, cam, first); RefreshNature(cam, first);
             dust.transform.position = sim.Pos + Vector3.up * 2; var main = dust.main; main.simulationSpeed = Mathf.Min(6, Mathf.Abs(sim.Rate));
         }
 
